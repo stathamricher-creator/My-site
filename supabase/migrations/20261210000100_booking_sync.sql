@@ -38,7 +38,7 @@ create table if not exists public.bookings (
   client_comment text not null default '' check (char_length(client_comment) <= 1500),
   service_snapshot jsonb not null check (jsonb_typeof(service_snapshot) = 'array'),
   total_price_rub integer not null check (total_price_rub >= 0),
-  duration_minutes integer not null check (duration_minutes between 5 and 1200),
+  duration_minutes integer not null check (duration_minutes between 5 and 7200),
   photo_path text,
   status text not null default 'confirmed'
     check (status in ('confirmed', 'rescheduled', 'cancelled', 'completed')),
@@ -103,7 +103,7 @@ returns table(id uuid, starts_at timestamptz)
 language sql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
   select s.id, s.starts_at
   from public.booking_slots s
@@ -134,7 +134,7 @@ create or replace function public.create_public_booking(
 returns table(id uuid, booking_code text, starts_at timestamptz, total_price_rub integer, duration_minutes integer, service_snapshot jsonb)
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   v_slot public.booking_slots%rowtype;
