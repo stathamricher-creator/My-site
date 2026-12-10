@@ -3120,17 +3120,25 @@
  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
  return { date:p.year+'-'+p.month+'-'+p.day, time:p.hour+':'+p.minute };
  }
- async function syncPublicCatalogueAndSlots() {
+ let availabilityRequestId = 0;
+async function refreshAvailabilityForSelectedServices() {
+ const requestId = ++availabilityRequestId;
+ backendReady = false;
+ validateForm();
+ if (!draft.selectedIds.length) {
+ state.slots = {}; serverSlotIds = {}; draft.date = ''; draft.time = '';
+ backendReady = true;
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ return;
+ }
  try {
  const from = new Date(Date.now() - 86400000).toISOString();
  const to = new Date(Date.now() + 15 * 86400000).toISOString();
- const [slotResult, serviceResult] = await Promise.all([
- callBookingApi({ action: 'slots', from, to }),
- callBookingApi({ action: 'services' })
- ]);
- const services = Array.isArray(serviceResult.services) ? serviceResult.services : [];
- const slots = Array.isArray(slotResult.slots) ? slotResult.slots : [];
- if (!services.length) throw new Error('Список услуг пока не опубликован');
+ const result = await callBookingApi({
+ action: 'slots', from, to, service_ids: draft.selectedIds.slice()
+ });
+ if (requestId !== availabilityRequestId) return;
+ const slots = Array.isArray(result.slots) ? result.slots : [];
  const slotsByDate = {}, slotIds = {};
  slots.forEach(slot => {
  const p = studioDateTimeParts(slot.starts_at);
@@ -3139,8 +3147,24 @@
  slotIds[p.date + '|' + p.time] = slot.id;
  });
  Object.keys(slotsByDate).forEach(d => slotsByDate[d].sort());
- state.slots = slotsByDate;
- serverSlotIds = slotIds;
+ state.slots = slotsByDate; serverSlotIds = slotIds;
+ backendReady = true;
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ } catch (error) {
+ if (requestId !== availabilityRequestId) return;
+ backendReady = false; state.slots = {}; serverSlotIds = {};
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ showToast(error.message || 'Не удалось обновить свободное время');
+ }
+}
+
+async function syncPublicCatalogueAndSlots() {
+ backendReady = false;
+ validateForm();
+ try {
+ const serviceResult = await callBookingApi({ action: 'services' });
+ const services = Array.isArray(serviceResult.services) ? serviceResult.services : [];
+ if (!services.length) throw new Error('Список услуг пока не опубликован');
  state.services = services.map(s => ({
  id: String(s.id), title: s.title, cat: s.category,
  duration: Number(s.duration_minutes), price: Number(s.price_rub)
@@ -3148,18 +3172,15 @@
  state.bookings = [];
  draft.selectedIds = draft.selectedIds.filter(id => state.services.some(s => s.id === id));
  if (!draft.selectedIds.length) draft.selectedIds = [state.services[0].id];
- backendReady = true;
- renderServices(); renderBookingChips(); renderNearestSlot(); renderDateScroll(); validateForm();
+ renderServices(); renderBookingChips();
+ await refreshAvailabilityForSelectedServices();
  } catch (error) {
- backendReady = false;
- console.error('Booking backend unavailable:', error);
- state.slots = {};
- serverSlotIds = {};
+ backendReady = false; state.slots = {}; serverSlotIds = {};
  renderNearestSlot(); renderDateScroll(); validateForm();
  showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
  }
- }
- async function loadAdminData(){
+}
+async function loadAdminData(){
  if(!sb||!adminSession)throw new Error('Войдите в аккаунт мастера');
  const member=await sb.from('studio_admins').select('user_id').eq('user_id',adminSession.user.id).maybeSingle();
  if(member.error||!member.data)throw new Error('Пользователь не добавлен в список администраторов студии. Обратитесь к владельцу проекта.');
@@ -3367,9 +3388,13 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  const id = row.getAttribute('data-sid');
  const i = draft.selectedIds.indexOf(id);
  if (i >= 0) draft.selectedIds.splice(i, 1);
- else draft.selectedIds.push(id);
+ else {
+ if (draft.selectedIds.length >= 12) { showToast('Можно выбрать не более 12 услуг'); return; }
+ draft.selectedIds.push(id);
+ }
  renderServices();
  renderBookingChips();
+ refreshAvailabilityForSelectedServices();
  validateForm();
  };
  });
@@ -3399,6 +3424,7 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  draft.selectedIds = draft.selectedIds.filter(x => x !== btn.getAttribute('data-rmsrv'));
  renderServices();
  renderBookingChips();
+ refreshAvailabilityForSelectedServices();
  validateForm();
  };
  });
@@ -3415,7 +3441,8 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  const scroll = document.getElementById('dateScroll');
 
  if (!dates.length) {
- scroll.innerHTML = '<div style="font-size:13px; color:#B8A898;">Свободных дат пока нет.</div>';
+ draft.date = ''; draft.time = '';
+ scroll.innerHTML = '<div style="font-size:13px; color:#B8A898;">Для выбранных услуг свободных дат пока нет.</div>';
  document.getElementById('timeSlotsWrap').innerHTML = '';
  return;
  }
