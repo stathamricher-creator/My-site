@@ -18,6 +18,23 @@ const db = createClient(supabaseUrl, serviceKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
+async function rateLimit(req: Request, action: "create_booking" | "booking_status", maxRequests: number) {
+  const forwarded = req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "unknown";
+  const ip = forwarded.split(",")[0].trim().slice(0, 100);
+  const bytes = new TextEncoder().encode(ip);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  const windowStart = new Date(Math.floor(Date.now() / 600000) * 600000).toISOString();
+  const { data, error } = await db.rpc("consume_booking_rate_limit", {
+    p_fingerprint: fingerprint,
+    p_action: action,
+    p_window_start: windowStart,
+    p_max_requests: maxRequests,
+  });
+  if (error) throw error;
+  return data === true;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -53,6 +70,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "create_booking") {
+      if (!await rateLimit(req, "create_booking", 8)) {
+        return json({ error: "Слишком много попыток. Подождите 10 минут." }, 429);
+      }
       const slotId = String(body.slot_id ?? "");
       const name = String(body.name ?? "").trim();
       const phone = String(body.phone ?? "").trim();
@@ -79,6 +99,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "booking_status") {
+      if (!await rateLimit(req, "booking_status", 25)) {
+        return json({ error: "Слишком много попыток поиска. Подождите 10 минут." }, 429);
+      }
       const code = String(body.code ?? "").trim();
       const phone = String(body.phone ?? "").trim();
       if (!code || phone.replace(/\D/g, "").length < 10 || phone.replace(/\D/g, "").length > 15) {
