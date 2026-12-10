@@ -2665,9 +2665,10 @@
  <h3 class="serif" style="font-size:28px; font-weight:300; color:#F6EFE6;">Статус записи</h3>
  <button type="button" class="modal-close" data-close="statusModal">&times;</button>
  </div>
- <div style="display:flex; gap:8px; margin-bottom:14px;">
- <input type="text" id="statusSearchInput" class="glass-input" placeholder="Код (AN-4108) или телефон" />
- <button type="button" class="btn-glass" id="statusSearchBtn" style="flex-shrink:0;">Найти</button>
+ <div style="display:grid; gap:8px; margin-bottom:14px;">
+ <input type="text" id="statusSearchInput" class="glass-input" placeholder="Код записи (AN-4108)" autocomplete="off" />
+ <input type="tel" id="statusPhoneInput" class="glass-input" placeholder="Телефон, указанный при записи" autocomplete="tel" />
+ <button type="button" class="btn-glass" id="statusSearchBtn">Найти запись</button>
  </div>
  <div id="statusQuickWrap" style="margin-bottom:14px;"></div>
  <div id="statusResultWrap"></div>
@@ -3093,6 +3094,56 @@
  let state = loadState();
  function saveState() { SafeStore.set(STORE_KEY, JSON.stringify(state)); }
 
+
+ const SUPABASE_URL = 'https://ppxaoszecieofyqiabyv.supabase.co';
+ const SUPABASE_KEY = 'sb_publishable_uSxL2s6ssxaoCk7qFW9VZg_Qpi6ltQB';
+ const BOOKING_API_URL = SUPABASE_URL + '/functions/v1/booking-api';
+ const STUDIO_TIME_ZONE = 'Europe/Moscow';
+ let serverSlotIds = {};
+ let backendReady = false;
+ let bookingApiBusy = false;
+ async function callBookingApi(payload) {
+ const response = await fetch(BOOKING_API_URL, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+ body: JSON.stringify(payload)
+ });
+ const data = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error(data.error || 'Ошибка сервера');
+ return data;
+ }
+ function studioDateTimeParts(iso) {
+ const parts = new Intl.DateTimeFormat('en-CA', { timeZone: STUDIO_TIME_ZONE, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date(iso));
+ const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+ return { date:p.year+'-'+p.month+'-'+p.day, time:p.hour+':'+p.minute };
+ }
+ async function syncPublicCatalogueAndSlots() {
+ try {
+ const from = new Date(Date.now() - 86400000).toISOString();
+ const to = new Date(Date.now() + 15*86400000).toISOString();
+ const [slotResult, serviceResponse] = await Promise.all([
+ callBookingApi({action:'slots',from,to}),
+ fetch(SUPABASE_URL+'/rest/v1/studio_services?select=id,title,category,duration_minutes,price_rub&is_active=eq.true&order=sort_order.asc', {headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY}})
+ ]);
+ if(!serviceResponse.ok) throw new Error('Не удалось загрузить каталог услуг');
+ const services=await serviceResponse.json();
+ const slotsByDate={}, slotIds={};
+ (slotResult.slots||[]).forEach(slot=>{
+ const p=studioDateTimeParts(slot.starts_at);
+ if(!slotsByDate[p.date]) slotsByDate[p.date]=[];
+ slotsByDate[p.date].push(p.time);
+ slotIds[p.date+'|'+p.time]=slot.id;
+ });
+ Object.keys(slotsByDate).forEach(d=>slotsByDate[d].sort());
+ state.slots=slotsByDate; serverSlotIds=slotIds;
+ if(Array.isArray(services)&&services.length) state.services=services.map(s=>({id:s.id,title:s.title,cat:s.category,duration:Number(s.duration_minutes),price:Number(s.price_rub)}));
+ state.bookings=[]; backendReady=true;
+ renderServices(); renderBookingChips(); renderNearestSlot(); renderDateScroll(); validateForm();
+ } catch(error) {
+ backendReady=false; console.error('Booking backend unavailable:',error);
+ showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
+ }
+ }
  const draft = { selectedIds: ['s1'], date: '', time: '', photo: '' };
  const detectedLocalMedia = {};
 
@@ -3493,55 +3544,29 @@
  saveState();
  }
 
- function submitBooking() {
- const sel = getSelectedServices();
- if (!sel.length || !draft.date || !draft.time) return;
-
- const code = 'AN-' + Math.floor(1000 + Math.random() * 9000);
- const total = sel.reduce((a, s) => a + Number(s.price), 0);
- const duration = sel.reduce((a, s) => a + Number(s.duration), 0);
-
- const booking = {
- id: 'b_' + Date.now(),
- code,
- date: draft.date,
- time: draft.time,
- services: sel.map(s => ({ id: s.id, title: s.title, price: s.price, duration: s.duration })),
- total,
- duration,
- name: document.getElementById('clientName').value.trim(),
- phone: document.getElementById('clientPhone').value.trim(),
- messenger: document.getElementById('clientMessenger').value.trim(),
- comment: document.getElementById('clientComment').value.trim(),
- photo: draft.photo,
- status: 'confirmed',
- note: ''
- };
-
- state.bookings.unshift(booking);
- if (!Array.isArray(state.clientCodes)) state.clientCodes = [];
- state.clientCodes.unshift(code);
- if (state.clientCodes.length > 5) state.clientCodes.length = 5;
- saveState();
- sendTelegramNotification(booking);
-
- document.getElementById('passCode').textContent = code;
- document.getElementById('passDetails').innerHTML = `
- <div><strong style="color:#F4EDE4;">Дата и время:</strong> ${fmtDateRu(booking.date)} (${booking.date}) · ${booking.time}</div>
- <div><strong style="color:#F4EDE4;">Услуги:</strong> ${booking.services.map(s => escHtml(s.title)).join(', ')}</div>
- <div><strong style="color:#F4EDE4;">Итого:</strong> ${fmtMoney(booking.total)} (${booking.duration} мин)</div>
- <div><strong style="color:#F4EDE4;">Клиент:</strong> ${escHtml(booking.name)} · ${escHtml(booking.phone)}</div>
- ${booking.photo ? `<div style="margin-top:10px;"><img src="${booking.photo}" alt="Референс" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid rgba(235,216,194,0.28);" /></div>` : ''}
- `;
-
- document.getElementById('bookingFormWrap').style.display = 'none';
- document.getElementById('passView').classList.add('visible');
-
- renderNearestSlot();
- renderDateScroll();
- showToast('Запись подтверждена');
+ async function submitBooking() {
+ if(bookingApiBusy)return;
+ const sel=getSelectedServices();
+ if(!backendReady||!sel.length||!draft.date||!draft.time){showToast('Онлайн-запись ещё загружается. Попробуйте через несколько секунд.');return;}
+ const slotId=serverSlotIds[draft.date+'|'+draft.time];
+ if(!slotId){await syncPublicCatalogueAndSlots();showToast('Время обновлено. Проверьте доступные слоты.');return;}
+ const btn=document.getElementById('submitBookingBtn');bookingApiBusy=true;
+ if(btn){btn.disabled=true;btn.textContent='Отправка...';}
+ try{
+ const response=await callBookingApi({action:'create',slot_id:slotId,client_name:document.getElementById('clientName').value.trim(),client_phone:document.getElementById('clientPhone').value.trim(),client_messenger:document.getElementById('clientMessenger').value.trim(),client_comment:document.getElementById('clientComment').value.trim(),service_ids:sel.map(s=>s.id),photo_data_url:draft.photo||null});
+ const saved=response.booking;if(!saved)throw new Error('Сервер не подтвердил запись');
+ const when=studioDateTimeParts(saved.starts_at);
+ const booking={id:saved.id,code:saved.booking_code,date:when.date,time:when.time,services:saved.service_snapshot||[],total:Number(saved.total_price_rub),duration:Number(saved.duration_minutes),name:document.getElementById('clientName').value.trim(),phone:document.getElementById('clientPhone').value.trim(),messenger:document.getElementById('clientMessenger').value.trim(),comment:document.getElementById('clientComment').value.trim(),photo:draft.photo,status:'confirmed',note:''};
+ if(!Array.isArray(state.clientCodes))state.clientCodes=[];
+ state.clientCodes.unshift(booking.code);state.clientCodes=state.clientCodes.slice(0,5);saveState();sendTelegramNotification(booking);
+ document.getElementById('passCode').textContent=booking.code;
+ document.getElementById('passDetails').innerHTML=`<div><strong style="color:#F4EDE4;">Дата и время:</strong> ${fmtDateRu(booking.date)} (${booking.date}) · ${booking.time}</div><div><strong style="color:#F4EDE4;">Услуги:</strong> ${booking.services.map(s=>escHtml(s.title)).join(', ')}</div><div><strong style="color:#F4EDE4;">Итого:</strong> ${fmtMoney(booking.total)} (${booking.duration} мин)</div><div><strong style="color:#F4EDE4;">Клиент:</strong> ${escHtml(booking.name)} · ${escHtml(booking.phone)}</div>${booking.photo?`<div style="margin-top:10px;"><img src="${booking.photo}" alt="Референс" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid rgba(235,216,194,0.28);" /></div>`:''}`;
+ document.getElementById('bookingFormWrap').style.display='none';document.getElementById('passView').classList.add('visible');
+ await syncPublicCatalogueAndSlots();showToast('Запись подтверждена');
+ }catch(error){showToast(error.message||'Не удалось создать запись');await syncPublicCatalogueAndSlots();}
+ finally{bookingApiBusy=false;if(btn){btn.textContent='Подтвердить запись';validateForm();}}
  }
-
+ 
  /* ----------------------------------------------------------------------
  7. STATUS TRACKER & LEGAL MODALS
  ---------------------------------------------------------------------- */
@@ -3553,34 +3578,18 @@
  return '';
  }
 
- function renderStatusSearch(qRaw) {
- const q = String(qRaw || '').trim().toLowerCase();
- const wrap = document.getElementById('statusResultWrap');
- if (!q) {
- wrap.innerHTML = '<div style="font-size:13px; color:#8C7D6E;">Введите код записи или номер телефона.</div>';
- return;
+ async function renderStatusSearch(qRaw) {
+ const code=String(qRaw||'').trim().toUpperCase(),phone=document.getElementById('statusPhoneInput').value.trim(),wrap=document.getElementById('statusResultWrap');
+ if(!code||!phone){wrap.innerHTML='<div style="font-size:13px;color:#8C7D6E;">Введите код записи и телефон, указанный при бронировании.</div>';return;}
+ wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Проверяем запись...</div>';
+ try{
+ const result=await callBookingApi({action:'status',booking_code:code,phone}),b=result.booking;
+ if(!b){wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Запись не найдена. Проверьте код и телефон.</div>';return;}
+ const when=studioDateTimeParts(b.starts_at);
+ wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div>${b.master_note?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(201,174,140,0.10);font-size:12px;color:#F4EDE4;">Комментарий мастера: ${escHtml(b.master_note)}</div>`:''}</div>`;
+ }catch(error){wrap.innerHTML='<div style="font-size:13px;color:#E08D92;">Не удалось проверить запись. Попробуйте позже.</div>';}
  }
- const digits = q.replace(/\D/g, '');
- const found = state.bookings.filter(b =>
- b.code.toLowerCase() === q || (digits.length >= 6 && b.phone.replace(/\D/g, '').includes(digits))
- );
- if (!found.length) {
- wrap.innerHTML = '<div style="font-size:13px; color:#B8A898;">Запись не найдена.</div>';
- return;
- }
- wrap.innerHTML = found.map(b => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
- <span class="serif tabular" style="font-size:22px; color:#E2CCB1;">${escHtml(b.code)}</span>
- ${statusBadgeHtml(b.status)}
- </div>
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:4px;">${fmtDateRu(b.date)} (${b.date}) · ${b.time}</div>
- <div style="font-size:12.5px; color:#B8A898;">${b.services.map(s => escHtml(s.title)).join(', ')} · ${fmtMoney(b.total)}</div>
- ${b.note ? `<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(201,174,140,0.10); font-size:12px; color:#F4EDE4;">Комментарий мастера: ${escHtml(b.note)}</div>` : ''}
- </div>
- `).join('');
- }
-
+ 
  function openStatusModal(prefill) {
  const quick = document.getElementById('statusQuickWrap');
  const codes = Array.isArray(state.clientCodes) ? state.clientCodes : [];
@@ -3643,16 +3652,8 @@
  pinBuffer += ch;
  renderPinDots();
  if (pinBuffer.length === 4) {
- if (pinBuffer === state.brand.pin) {
- closeModal('pinModal');
- pinBuffer = '';
- renderPinDots();
- renderDashboard();
- openModal('masterModal');
- } else {
- document.getElementById('pinError').textContent = 'Неверный PIN-код';
+ document.getElementById('pinError').textContent = 'Вход по PIN отключён. Требуется защищённая авторизация мастера.';
  setTimeout(() => { pinBuffer = ''; renderPinDots(); }, 320);
- }
  }
  }
 
@@ -4272,6 +4273,7 @@
  renderServices();
  renderBookingChips();
  renderDateScroll();
+ syncPublicCatalogueAndSlots();
  setupPhoneMask();
  setupPhotoUpload();
  setupPinPad();
