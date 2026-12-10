@@ -2702,12 +2702,11 @@
  <h3 class="serif" style="font-size:25px; font-weight:300; color:#F6EFE6;">Кабинет мастера</h3>
  <button type="button" class="modal-close" data-close="pinModal">&times;</button>
  </div>
- <div style="font-size:12.5px; color:#B8A898;">Введите PIN-код</div>
- <div class="pin-dots" id="pinDots">
- <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
- </div>
- <div id="pinError" style="font-size:12px; color:#E08D92; min-height:18px; margin-bottom:10px;"></div>
- <div class="pin-keypad" id="pinKeypad"></div>
+ <div style="font-size:12.5px;color:#B8A898;margin-bottom:12px;">Защищённый вход мастера</div>
+ <input type="email" id="masterEmail" class="glass-input" autocomplete="username" placeholder="Email мастера" style="margin-bottom:8px;" />
+ <input type="password" id="masterPassword" class="glass-input" autocomplete="current-password" placeholder="Пароль" style="margin-bottom:10px;" />
+ <div id="pinError" style="font-size:12px;color:#E08D92;min-height:18px;margin-bottom:8px;"></div>
+ <button type="button" class="btn-glass" id="masterLoginBtn" style="width:100%;">Войти в кабинет</button>
  </div>
  </div>
 
@@ -2718,7 +2717,10 @@
  <span class="sec-eyebrow" style="font-size:9.5px; margin-bottom:2px;">Кабинет мастера</span>
  <h3 class="serif" style="font-size:28px; font-weight:300; color:#F6EFE6;" data-brand="studioName">ATELIER NOIR</h3>
  </div>
+ <div style="display:flex;gap:8px;align-items:center;">
+ <button type="button" class="btn-glass btn-xs" id="masterLogoutBtn">Выйти</button>
  <button type="button" class="modal-close" data-close="masterModal">&times;</button>
+ </div>
  </div>
 
  <div class="dash-tabs" id="dashTabs">
@@ -2734,6 +2736,7 @@
  </div>
  </div>
 
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
  <!-- Embedded Production Data Placeholder -->
  <script id="embeddedAtelierData">window.__EMBEDDED_ATELIER_DATA__ = window.__EMBEDDED_ATELIER_DATA__ || null;</script>
 
@@ -3089,6 +3092,8 @@
  let serverSlotIds = {};
  let backendReady = false;
  let bookingApiBusy = false;
+ const sb = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+ let adminSession = null;
  async function callBookingApi(payload) {
  const response = await fetch(BOOKING_API_URL, {
  method: 'POST',
@@ -3143,6 +3148,37 @@
  showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
  }
  }
+ async function loadAdminData(){
+ if(!sb||!adminSession)throw new Error('Войдите в аккаунт мастера');
+ const member=await sb.from('studio_admins').select('user_id').eq('user_id',adminSession.user.id).maybeSingle();
+ if(member.error||!member.data)throw new Error('Пользователь не добавлен в список администраторов студии. Обратитесь к владельцу проекта.');
+ const [services,slots,bookings]=await Promise.all([
+ sb.from('studio_services').select('id,title,category,duration_minutes,price_rub').eq('is_active',true).order('sort_order'),
+ sb.from('booking_slots').select('id,starts_at').eq('is_open',true).gte('starts_at',new Date(Date.now()-86400000).toISOString()).order('starts_at'),
+ sb.from('bookings').select('*,booking_slots(starts_at)').order('created_at',{ascending:false}).limit(500)
+ ]);
+ if(services.error)throw services.error;if(slots.error)throw slots.error;if(bookings.error)throw bookings.error;
+ state.services=(services.data||[]).map(x=>({id:x.id,title:x.title,cat:x.category,duration:x.duration_minutes,price:x.price_rub}));
+ const slotMap={},slotIds={};
+ (slots.data||[]).forEach(x=>{const p=studioDateTimeParts(x.starts_at);if(!slotMap[p.date])slotMap[p.date]=[];slotMap[p.date].push(p.time);slotIds[p.date+'|'+p.time]=x.id;});
+ Object.keys(slotMap).forEach(d=>slotMap[d].sort());state.slots=slotMap;serverSlotIds=slotIds;
+ state.bookings=await Promise.all((bookings.data||[]).map(async b=>{
+ const at=b.booking_slots&&b.booking_slots.starts_at,when=at?studioDateTimeParts(at):{date:'',time:''};let photo='';
+ if(b.photo_path){const r=await sb.storage.from('booking-photos').createSignedUrl(b.photo_path,300);if(!r.error&&r.data)photo=r.data.signedUrl;}
+ return {id:b.id,code:b.booking_code,date:when.date,time:when.time,services:b.service_snapshot||[],total:b.total_price_rub,duration:b.duration_minutes,name:b.client_name,phone:b.client_phone,messenger:b.client_messenger,comment:b.client_comment,photo,status:b.status,note:b.master_note||''};
+ }));
+ renderServices();renderBookingChips();renderNearestSlot();renderDateScroll();
+}
+async function masterLogin(){
+ const email=document.getElementById('masterEmail').value.trim(),password=document.getElementById('masterPassword').value,err=document.getElementById('pinError'),btn=document.getElementById('masterLoginBtn');
+ err.textContent='';if(!email||!password){err.textContent='Введите email и пароль';return;}
+ btn.disabled=true;btn.textContent='Входим…';
+ try{const r=await sb.auth.signInWithPassword({email,password});if(r.error)throw r.error;adminSession=r.data.session;await loadAdminData();closeModal('pinModal');renderDashboard();openModal('masterModal');}
+ catch(e){if(sb)await sb.auth.signOut();adminSession=null;err.textContent=e.message||'Ошибка авторизации';}
+ finally{btn.disabled=false;btn.textContent='Войти в кабинет';}
+}
+async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;closeModal('masterModal');await syncPublicCatalogueAndSlots();showToast('Вы вышли из кабинета');}
+
  const draft = { selectedIds: ['s1'], date: '', time: '', photo: '' };
  const detectedLocalMedia = {};
 
@@ -3647,36 +3683,11 @@
  });
  }
 
- function handlePinDigit(ch) {
- if (pinBuffer.length >= 4) return;
- pinBuffer += ch;
- renderPinDots();
- if (pinBuffer.length === 4) {
- document.getElementById('pinError').textContent = 'Вход по PIN отключён. Требуется защищённая авторизация мастера.';
- setTimeout(() => { pinBuffer = ''; renderPinDots(); }, 320);
+ function setupPinPad(){
+ const login=document.getElementById('masterLoginBtn');if(login)login.onclick=masterLogin;
+ const pass=document.getElementById('masterPassword');if(pass)pass.addEventListener('keydown',e=>{if(e.key==='Enter')masterLogin();});
+ const logout=document.getElementById('masterLogoutBtn');if(logout)logout.onclick=masterLogout;
  }
- }
-
- function setupPinPad() {
- const pad = document.getElementById('pinKeypad');
- const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
- pad.innerHTML = keys.map(k => `<button type="button" class="pin-key tabular" data-pk="${k}">${k}</button>`).join('');
- pad.querySelectorAll('.pin-key').forEach(btn => {
- btn.onclick = () => {
- const k = btn.getAttribute('data-pk');
- document.getElementById('pinError').textContent = '';
- if (k === 'C') { pinBuffer = ''; renderPinDots(); }
- else if (k === '⌫') { pinBuffer = pinBuffer.slice(0, -1); renderPinDots(); }
- else handlePinDigit(k);
- };
- });
- window.addEventListener('keydown', e => {
- if (!document.getElementById('pinModal').classList.contains('open')) return;
- if (/^[0-9]$/.test(e.key)) handlePinDigit(e.key);
- else if (e.key === 'Backspace') { pinBuffer = pinBuffer.slice(0, -1); renderPinDots(); }
- });
- }
-
  let activeTab = 'analytics';
 
  function renderDashboard() {
@@ -3742,189 +3753,51 @@
  `;
  }
 
- function renderDashBookings(host) {
- host.innerHTML = state.bookings.length ? state.bookings.map(b => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
- <span class="serif tabular" style="font-size:22px; color:#E2CCB1;">${escHtml(b.code)} · ${fmtDateRu(b.date)} ${b.time}</span>
- ${statusBadgeHtml(b.status)}
- </div>
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:4px;">${escHtml(b.name)} · <span class="tabular">${escHtml(b.phone)}</span></div>
- <div style="font-size:12.5px; color:#B8A898; margin-bottom:8px;">${b.services.map(s => escHtml(s.title)).join(', ')} · <strong style="color:#E2CCB1;">${fmtMoney(b.total)}</strong></div>
- ${b.comment ? `<div style="font-size:12px; color:#B8A898; margin-bottom:8px;">Комментарий: ${escHtml(b.comment)}</div>` : ''}
- ${b.photo ? `<div style="margin-bottom:10px;"><button type="button" class="btn-glass btn-xs" data-viewphoto="${escHtml(b.id)}">Смотреть фото-референс</button></div>` : ''}
- <div style="display:flex; flex-wrap:wrap; gap:6px;">
- ${b.status !== 'completed' && b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-xs" data-bact="complete" data-bid="${escHtml(b.id)}">Завершить</button>` : ''}
- ${b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-xs" data-bact="reschedule" data-bid="${escHtml(b.id)}">Перенести</button>` : ''}
- ${b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-danger btn-xs" data-bact="cancel" data-bid="${escHtml(b.id)}">Отменить</button>` : ''}
- </div>
- <div id="bedit_${escHtml(b.id)}" style="margin-top:10px;"></div>
- </div>
- `).join('') : '<div class="dash-card" style="color:#8C7D6E;">Записей пока нет.</div>';
-
- host.querySelectorAll('[data-viewphoto]').forEach(btn => {
- btn.onclick = () => {
- const b = state.bookings.find(x => x.id === btn.getAttribute('data-viewphoto'));
- if (!b || !b.photo) return;
- document.getElementById('lightboxTitle').textContent = `Референс · ${b.name}`;
- document.getElementById('lightboxImg').src = b.photo;
- document.getElementById('lightboxActionWrap').innerHTML = '';
- openModal('lightboxModal');
+ function renderDashBookings(host){
+ host.innerHTML=state.bookings.length?state.bookings.map(b=>`<div class="dash-card">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.code)} · ${fmtDateRu(b.date)} ${b.time}</span>${statusBadgeHtml(b.status)}</div>
+ <div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${escHtml(b.name)} · <span class="tabular">${escHtml(b.phone)}</span></div>
+ <div style="font-size:12.5px;color:#B8A898;margin-bottom:8px;">${b.services.map(x=>escHtml(x.title)).join(', ')} · <strong style="color:#E2CCB1;">${fmtMoney(b.total)}</strong></div>
+ ${b.comment?`<div style="font-size:12px;color:#B8A898;margin-bottom:8px;">Комментарий: ${escHtml(b.comment)}</div>`:''}
+ ${b.photo?`<div style="margin-bottom:10px;"><button type="button" class="btn-glass btn-xs" data-viewphoto="${escHtml(b.id)}">Смотреть фото-референс</button></div>`:''}
+ <div style="display:flex;flex-wrap:wrap;gap:6px;">${b.status!=='completed'&&b.status!=='cancelled'?`<button type="button" class="btn-glass btn-xs" data-bact="complete" data-bid="${escHtml(b.id)}">Завершить</button>`:''}
+ ${b.status!=='cancelled'?`<button type="button" class="btn-glass btn-xs" data-bact="reschedule" data-bid="${escHtml(b.id)}">Перенести</button>`:''}
+ ${b.status!=='cancelled'?`<button type="button" class="btn-glass btn-danger btn-xs" data-bact="cancel" data-bid="${escHtml(b.id)}">Отменить</button>`:''}</div><div id="bedit_${escHtml(b.id)}" style="margin-top:10px;"></div></div>`).join(''):'<div class="dash-card" style="color:#8C7D6E;">Записей пока нет.</div>';
+ host.querySelectorAll('[data-viewphoto]').forEach(btn=>btn.onclick=()=>{const b=state.bookings.find(x=>x.id===btn.getAttribute('data-viewphoto'));if(!b||!b.photo)return;document.getElementById('lightboxTitle').textContent='Фото-референс · '+b.name;document.getElementById('lightboxImg').src=b.photo;document.getElementById('lightboxActionWrap').innerHTML='';openModal('lightboxModal');});
+ host.querySelectorAll('[data-bact]').forEach(btn=>btn.onclick=async()=>{
+ const act=btn.getAttribute('data-bact'),id=btn.getAttribute('data-bid'),b=state.bookings.find(x=>x.id===id);if(!b)return;
+ if(act==='complete'){const r=await sb.from('bookings').update({status:'completed'}).eq('id',id);if(r.error){showToast('Не удалось завершить запись');return;}await loadAdminData();renderDashboard();showToast('Запись завершена');return;}
+ const box=document.getElementById('bedit_'+id);
+ if(act==='reschedule'){
+ box.innerHTML=`<div class="form-grid" style="margin-bottom:8px;"><input type="date" id="rsDate_${id}" class="glass-input" value="${b.date}" /><input type="time" id="rsTime_${id}" class="glass-input" value="${b.time}" /></div><input type="text" id="rsNote_${id}" class="glass-input" placeholder="Комментарий клиенту" style="margin-bottom:8px;" value="${escHtml(b.note||'')}" /><button type="button" class="btn-glass btn-xs" id="rsSave_${id}">Сохранить перенос</button>`;
+ document.getElementById('rsSave_'+id).onclick=async()=>{
+ const d=document.getElementById('rsDate_'+id).value||b.date,t=document.getElementById('rsTime_'+id).value||b.time,note=document.getElementById('rsNote_'+id).value.trim(),at=new Date(d+'T'+t+':00+03:00').toISOString();
+ let slot=await sb.from('booking_slots').select('id,is_open').eq('starts_at',at).maybeSingle();if(slot.error){showToast('Не удалось проверить время');return;}
+ let slotId=slot.data&&slot.data.id;if(slot.data&&!slot.data.is_open){showToast('Слот закрыт');return;}
+ if(!slotId){const c=await sb.from('booking_slots').insert({starts_at:at,is_open:true}).select('id').single();if(c.error){showToast('Не удалось создать слот');return;}slotId=c.data.id;}
+ const occupied=await sb.from('bookings').select('id').eq('slot_id',slotId).neq('status','cancelled').neq('id',id).maybeSingle();if(occupied.error||occupied.data){showToast('Это время уже занято');return;}
+ const u=await sb.from('bookings').update({slot_id:slotId,status:'rescheduled',master_note:note}).eq('id',id);if(u.error){showToast('Не удалось перенести запись');return;}
+ await loadAdminData();renderDashboard();showToast('Запись перенесена');
  };
- });
-
- host.querySelectorAll('[data-bact]').forEach(btn => {
- btn.onclick = () => {
- const act = btn.getAttribute('data-bact');
- const id = btn.getAttribute('data-bid');
- const b = state.bookings.find(x => x.id === id);
- if (!b) return;
- if (act === 'complete') {
- b.status = 'completed';
- saveState(); renderDashboard(); showToast('Запись завершена');
- return;
+ }else if(act==='cancel'){
+ box.innerHTML=`<input type="text" id="cnNote_${id}" class="glass-input" placeholder="Причина отмены (увидит клиент)" style="margin-bottom:8px;" /><button type="button" class="btn-glass btn-danger btn-xs" id="cnSave_${id}">Подтвердить отмену</button>`;
+ document.getElementById('cnSave_'+id).onclick=async()=>{const note=document.getElementById('cnNote_'+id).value.trim(),u=await sb.from('bookings').update({status:'cancelled',master_note:note}).eq('id',id);if(u.error){showToast('Не удалось отменить запись');return;}await loadAdminData();renderDashboard();showToast('Запись отменена');};
  }
- const box = document.getElementById('bedit_' + id);
- if (act === 'reschedule') {
- box.innerHTML = `
- <div class="form-grid" style="margin-bottom:8px;">
- <input type="date" id="rsDate_${id}" class="glass-input" value="${b.date}" />
- <input type="time" id="rsTime_${id}" class="glass-input" value="${b.time}" />
- </div>
- <input type="text" id="rsNote_${id}" class="glass-input" placeholder="Комментарий клиенту" style="margin-bottom:8px;" value="${escHtml(b.note || '')}" />
- <button type="button" class="btn-glass btn-xs" id="rsSave_${id}">Сохранить перенос</button>
- `;
- document.getElementById('rsSave_' + id).onclick = () => {
- b.date = document.getElementById('rsDate_' + id).value || b.date;
- b.time = document.getElementById('rsTime_' + id).value || b.time;
- b.note = document.getElementById('rsNote_' + id).value.trim();
- b.status = 'rescheduled';
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast('Запись перенесена');
- };
- } else if (act === 'cancel') {
- box.innerHTML = `
- <input type="text" id="cnNote_${id}" class="glass-input" placeholder="Причина отмены (увидит клиент)" style="margin-bottom:8px;" />
- <button type="button" class="btn-glass btn-danger btn-xs" id="cnSave_${id}">Подтвердить отмену</button>
- `;
- document.getElementById('cnSave_' + id).onclick = () => {
- b.note = document.getElementById('cnNote_' + id).value.trim();
- b.status = 'cancelled';
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast('Запись отменена, слот освобождён');
- };
- }
- };
  });
  }
-
- function renderDashSlots(host) {
- const today = isoDateOffset(0);
- const dates = Object.keys(state.slots).filter(d => d >= today).sort();
- const presets = ['10:00', '12:00', '14:00', '16:30', '18:30', '20:00'];
-
- host.innerHTML = `
- <div class="dash-card">
- <div class="kpi-label" style="margin-bottom:10px;">Добавить слоты вручную</div>
- <div class="form-grid" style="margin-bottom:10px;">
- <input type="date" id="newSlotDate" class="glass-input" value="${isoDateOffset(0)}" />
- <input type="time" id="newSlotTime" class="glass-input" value="15:00" />
- </div>
- <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
- ${presets.map(t => `<button type="button" class="btn-glass btn-xs" data-quicktime="${t}">+ ${t}</button>`).join('')}
- </div>
- <button type="button" class="btn-glass btn-xs" id="addSlotBtn">Добавить выбранное время</button>
- </div>
- ${dates.map(d => `
- <div class="dash-card">
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:8px;">${fmtDateRu(d)} (${d})</div>
- <div style="display:flex; flex-wrap:wrap; gap:6px;">
- ${(state.slots[d] || []).sort().map(t => `
- <span class="srv-chip tabular">
- <span>${t}</span>
- <button type="button" data-delslot="${d}|${t}">&times;</button>
- </span>
- `).join('')}
- </div>
- </div>
- `).join('')}
- `;
-
- const addOne = (d, t) => {
- if (!d || !t) return;
- if (!state.slots[d]) state.slots[d] = [];
- if (!state.slots[d].includes(t)) {
- state.slots[d].push(t);
- state.slots[d].sort();
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast(`Слот ${t} добавлен`);
+ function renderDashSlots(host){
+ const dates=Object.keys(state.slots).filter(d=>d>=isoDateOffset(0)).sort(),presets=['10:00','12:00','14:00','16:30','18:30','20:00'];
+ host.innerHTML=`<div class="dash-card"><div class="kpi-label" style="margin-bottom:10px;">Добавить слоты вручную</div><div class="form-grid" style="margin-bottom:10px;"><input type="date" id="newSlotDate" class="glass-input" value="${isoDateOffset(0)}" /><input type="time" id="newSlotTime" class="glass-input" value="15:00" /></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${presets.map(t=>`<button type="button" class="btn-glass btn-xs" data-quicktime="${t}">+ ${t}</button>`).join('')}</div><button type="button" class="btn-glass btn-xs" id="addSlotBtn">Добавить выбранное время</button></div>${dates.map(d=>`<div class="dash-card"><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:8px;">${fmtDateRu(d)} (${d})</div><div style="display:flex;flex-wrap:wrap;gap:6px;">${(state.slots[d]||[]).slice().sort().map(t=>`<span class="srv-chip tabular"><span>${t}</span><button type="button" data-delslot="${d}|${t}">&times;</button></span>`).join('')}</div></div>`).join('')}`;
+ const add=async(d,t)=>{if(!d||!t)return;const at=new Date(d+'T'+t+':00+03:00').toISOString(),r=await sb.from('booking_slots').insert({starts_at:at,is_open:true}).select('id').single();if(r.error){showToast(/duplicate|unique/i.test(r.error.message)?'Такой слот уже есть':'Не удалось добавить слот');return;}if(!state.slots[d])state.slots[d]=[];if(!state.slots[d].includes(t))state.slots[d].push(t);serverSlotIds[d+'|'+t]=r.data.id;state.slots[d].sort();renderNearestSlot();renderDateScroll();renderDashboard();showToast('Слот добавлен');};
+ document.getElementById('addSlotBtn').onclick=()=>add(document.getElementById('newSlotDate').value,document.getElementById('newSlotTime').value);
+ host.querySelectorAll('[data-quicktime]').forEach(b=>b.onclick=()=>add(document.getElementById('newSlotDate').value,b.getAttribute('data-quicktime')));
+ host.querySelectorAll('[data-delslot]').forEach(b=>b.onclick=async()=>{const[d,t]=b.getAttribute('data-delslot').split('|'),id=serverSlotIds[d+'|'+t];if(!id)return;const r=await sb.from('booking_slots').update({is_open:false}).eq('id',id);if(r.error){showToast('Не удалось закрыть слот');return;}state.slots[d]=(state.slots[d]||[]).filter(x=>x!==t);delete serverSlotIds[d+'|'+t];if(!state.slots[d].length)delete state.slots[d];renderNearestSlot();renderDateScroll();renderDashboard();});
  }
- };
-
- document.getElementById('addSlotBtn').onclick = () => {
- addOne(document.getElementById('newSlotDate').value, document.getElementById('newSlotTime').value);
- };
- host.querySelectorAll('[data-quicktime]').forEach(btn => {
- btn.onclick = () => addOne(document.getElementById('newSlotDate').value, btn.getAttribute('data-quicktime'));
- });
- host.querySelectorAll('[data-delslot]').forEach(btn => {
- btn.onclick = () => {
- const [d, t] = btn.getAttribute('data-delslot').split('|');
- state.slots[d] = (state.slots[d] || []).filter(x => x !== t);
- if (!state.slots[d].length) delete state.slots[d];
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- };
- });
+ function renderDashServices(host){
+ host.innerHTML=`<div class="dash-card"><div class="kpi-label" style="margin-bottom:10px;">Новая услуга</div><div class="form-grid" style="margin-bottom:8px;"><input type="text" id="nsTitle" class="glass-input" placeholder="Название услуги" /><input type="text" id="nsCat" class="glass-input" placeholder="Категория (Маникюр)" /><input type="number" id="nsPrice" class="glass-input" placeholder="Цена (₽)" /><input type="number" id="nsDur" class="glass-input" placeholder="Длительность (мин)" /></div><button type="button" class="btn-glass btn-xs" id="addSrvBtn">Добавить услугу</button></div>${state.services.map((x,i)=>`<div class="dash-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><div style="font-size:14px;color:#F4EDE4;">${escHtml(x.title)}</div><div style="font-size:12px;color:#B8A898;">${escHtml(x.cat)} · ${x.duration} мин · ${fmtMoney(x.price)}</div></div><button type="button" class="btn-glass btn-danger btn-xs" data-delsrv="${i}">Отключить</button></div></div>`).join('')}`;
+ document.getElementById('addSrvBtn').onclick=async()=>{const title=document.getElementById('nsTitle').value.trim(),price=Number(document.getElementById('nsPrice').value),duration=Number(document.getElementById('nsDur').value)||60,cat=document.getElementById('nsCat').value.trim()||'Услуга';if(!title||!price||price<0||duration<5||duration>600){showToast('Проверьте данные услуги');return;}const x={id:'s_'+crypto.randomUUID(),title,cat,price,duration},r=await sb.from('studio_services').insert({id:x.id,title,category:cat,price_rub:price,duration_minutes:duration,is_active:true,sort_order:state.services.length+1});if(r.error){showToast('Не удалось добавить услугу');return;}state.services.push(x);renderServices();renderBookingChips();renderDashboard();showToast('Услуга добавлена');};
+ host.querySelectorAll('[data-delsrv]').forEach(b=>b.onclick=async()=>{const x=state.services[Number(b.getAttribute('data-delsrv'))];if(!x)return;const r=await sb.from('studio_services').update({is_active:false}).eq('id',x.id);if(r.error){showToast('Не удалось отключить услугу');return;}state.services.splice(Number(b.getAttribute('data-delsrv')),1);renderServices();renderBookingChips();renderDashboard();});
  }
-
- function renderDashServices(host) {
- host.innerHTML = `
- <div class="dash-card">
- <div class="kpi-label" style="margin-bottom:10px;">Новая услуга</div>
- <div class="form-grid" style="margin-bottom:8px;">
- <input type="text" id="nsTitle" class="glass-input" placeholder="Название услуги" />
- <input type="text" id="nsCat" class="glass-input" placeholder="Категория (Маникюр)" />
- <input type="number" id="nsPrice" class="glass-input" placeholder="Цена (₽)" />
- <input type="number" id="nsDur" class="glass-input" placeholder="Длительность (мин)" />
- </div>
- <button type="button" class="btn-glass btn-xs" id="addSrvBtn">Добавить услугу</button>
- </div>
- ${state.services.map((s, idx) => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
- <div>
- <div style="font-size:14px; color:#F4EDE4;">${escHtml(s.title)}</div>
- <div style="font-size:12px; color:#B8A898;">${escHtml(s.cat)} · ${s.duration} мин · ${fmtMoney(s.price)}</div>
- </div>
- <button type="button" class="btn-glass btn-danger btn-xs" data-delsrv="${idx}">Удалить</button>
- </div>
- </div>
- `).join('')}
- `;
-
- document.getElementById('addSrvBtn').onclick = () => {
- const title = document.getElementById('nsTitle').value.trim();
- const price = Number(document.getElementById('nsPrice').value);
- if (!title || !price) return;
- state.services.push({
- id: 's_' + Date.now(),
- title,
- cat: document.getElementById('nsCat').value.trim() || 'Услуга',
- price,
- duration: Number(document.getElementById('nsDur').value) || 60
- });
- saveState(); renderServices(); renderBookingChips(); renderDashboard();
- showToast('Услуга добавлена');
- };
-
- host.querySelectorAll('[data-delsrv]').forEach(btn => {
- btn.onclick = () => {
- state.services.splice(Number(btn.getAttribute('data-delsrv')), 1);
- saveState(); renderServices(); renderBookingChips(); renderDashboard();
- };
- });
- }
-
  function exportStandaloneHtml() {
  try {
  const clone = document.documentElement.cloneNode(true);
@@ -4216,6 +4089,7 @@
  document.getElementById('statusSearchBtn').onclick = () => {
  renderStatusSearch(document.getElementById('statusSearchInput').value);
  };
+ document.getElementById('statusPhoneInput').addEventListener('keydown', e => { if (e.key === 'Enter') renderStatusSearch(document.getElementById('statusSearchInput').value); });
 
  document.getElementById('clientName').addEventListener('input', validateForm);
  document.getElementById('consent152').addEventListener('change', validateForm);
@@ -4239,11 +4113,10 @@
  renderDateScroll(); validateForm();
  };
 
- document.getElementById('openMasterBtn').onclick = () => {
- pinBuffer = '';
- renderPinDots();
+ document.getElementById('openMasterBtn').onclick = async () => {
  document.getElementById('pinError').textContent = '';
- openModal('pinModal');
+ if(adminSession){try{await loadAdminData();renderDashboard();openModal('masterModal');}catch(e){adminSession=null;openModal('pinModal');}}
+ else openModal('pinModal');
  };
 
  document.querySelectorAll('.dash-tab').forEach(t => {
@@ -4267,6 +4140,7 @@
  renderServices();
  renderBookingChips();
  renderDateScroll();
+ if(sb) sb.auth.getSession().then(({data}) => { adminSession = data.session || null; });
  syncPublicCatalogueAndSlots();
  setupPhoneMask();
  setupPhotoUpload();
