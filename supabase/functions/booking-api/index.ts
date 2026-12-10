@@ -89,11 +89,28 @@ Deno.serve(async (req: Request) => {
         to <= from || to.getTime() - from.getTime() > 62 * 86400000) {
       return json({ error: "Invalid date range" }, 400);
     }
-    const { data, error } = await admin.rpc("get_public_slots", {
-      p_from: from.toISOString(), p_to: to.toISOString(),
+    const serviceIds = body.service_ids;
+    if (!Array.isArray(serviceIds) || serviceIds.length < 1 || serviceIds.length > 12 ||
+        !serviceIds.every((x) => typeof x === "string" && x.length <= 80) ||
+        new Set(serviceIds).size !== serviceIds.length) {
+      return json({ error: "Сначала выберите услуги" }, 400);
+    }
+    const { data: selectedServices, error: serviceError } = await admin
+      .from("studio_services")
+      .select("id,duration_minutes")
+      .eq("is_active", true)
+      .in("id", serviceIds);
+    if (serviceError || !selectedServices || selectedServices.length !== serviceIds.length) {
+      return json({ error: "Одна из выбранных услуг больше недоступна" }, 400);
+    }
+    const durationMinutes = selectedServices.reduce((sum, item) => sum + Number(item.duration_minutes), 0);
+    const { data, error } = await admin.rpc("get_public_slots_for_duration", {
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+      p_duration_minutes: durationMinutes,
     });
     if (error) return json({ error: "Could not load availability" }, 500);
-    return json({ slots: data || [] });
+    return json({ slots: data || [], duration_minutes: durationMinutes });
   }
 
   if (action === "create") {
