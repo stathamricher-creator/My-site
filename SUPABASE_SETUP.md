@@ -44,9 +44,9 @@ Booking completion, cancellation and rescheduling use the server-side `admin_upd
 
 ## Master account setup
 
-1. In Supabase Dashboard, open **Authentication → Users**.
-2. Create the trusted studio owner's account using their email and a strong password.
-3. Copy the new user's UUID.
+1. Open the master login modal on the site and choose **Создать аккаунт** (or create the user in Supabase Dashboard → Authentication → Users).
+2. Register the trusted studio owner's email and a strong password. Confirm the email if Supabase requests it.
+3. Copy the user's UUID from Authentication → Users. The signup form creates an Auth user only; it does not grant dashboard access.
 4. In SQL Editor, run:
 
 ```sql
@@ -57,7 +57,7 @@ on conflict do nothing;
 
 5. Open the site and sign in through the master login modal.
 
-Only add a trusted studio owner account. Do not expose a public admin sign-up form.
+Only add a trusted studio owner account to the allow-list. The public signup button is intentionally limited to creating an ordinary Auth user; no one can access the dashboard until the owner manually adds that user's UUID to `studio_admins`. Never share the password in chat.
 
 ## Edge Function contract
 
