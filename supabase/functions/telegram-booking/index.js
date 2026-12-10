@@ -6,7 +6,7 @@ const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
 if (!projectUrl || !serviceKey || !botToken) throw new Error("Telegram booking environment is incomplete");
 
 const db = createClient(projectUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const site = "https://stathamricher-creator.github.io/My-site/";
+const site = "https://stathamricher-creator.github.io/krdnails-/";
 const time = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
