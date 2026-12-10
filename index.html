@@ -4179,6 +4179,8 @@ function openStatusModal(prefill) {
  }
 
  function initApp() {
+ // Immediately scrub legacy local copies of customer data and old client-side secrets.
+ saveState();
  applyBrand();
  applyMedia();
  renderNearestSlot();
