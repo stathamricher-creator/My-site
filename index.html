@@ -4013,7 +4013,6 @@ function openStatusModal(prefill) {
  <div style="display:flex; flex-wrap:wrap; gap:8px;">
  <button type="button" class="btn-glass btn-xs" id="saveSetBtn">Сохранить</button>
  <button type="button" class="btn-glass btn-xs" id="testTgBtn">Тест Telegram</button>
- <button type="button" class="btn-glass btn-danger btn-xs" id="resetDemoBtn">Сбросить демо</button>
  </div>
  </div>
  <div class="dash-card">
@@ -4048,11 +4047,6 @@ function openStatusModal(prefill) {
  renderDashboard(); showToast('Тестовое уведомление отправлено');
  };
 
- document.getElementById('resetDemoBtn').onclick = () => {
- state = buildDefaultState();
- saveState(); applyBrand(); applyMedia(); renderNearestSlot(); renderPortfolio(); renderServices(); renderBookingChips(); renderDateScroll(); renderDashboard();
- showToast('Демо-данные восстановлены');
- };
  }
 
  /* ----------------------------------------------------------------------
