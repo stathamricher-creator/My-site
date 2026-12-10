@@ -111,7 +111,7 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
 .editorial-kicker::before { content: ''; width: 24px; height: 1px; background: currentColor; flex: none; }
 .editorial-hero .hero-h1 { font-family: var(--font-serif); font-size: clamp(65px, 8.6vw, 137px); font-weight: 500; line-height: .78; letter-spacing: -.058em; color: var(--ink-ivory); margin: 26px 0 25px; }
 .editorial-hero .hero-h1 i { font-style: italic; color: var(--champagne); }
-.editorial-hero .hero-subtitle { max-width: 34ch; font-size: clamp(14px, 1.22vw, 17px); line-height: 1.65; color: var(--ink-stone); }
+.editorial-hero .hero-subtitle { display: block; max-width: 34ch; font-size: clamp(14px, 1.22vw, 17px); line-height: 1.65; color: var(--ink-stone); }
 .editorial-hero .hero-cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; margin: 25px 0 0; }
 .editorial-link { display: inline-flex; gap: 10px; align-items: center; width: fit-content; color: var(--ink-stone); border-bottom: 1px solid var(--hairline); padding-bottom: 5px; font-size: 13px; }
 .editorial-link:hover { color: var(--ink-ivory); border-color: var(--champagne); }
@@ -125,7 +125,7 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
 .editorial-hero-photo::after { content: ''; position: absolute; inset: 65% 0 0; background: linear-gradient(transparent, #120e0cc4); pointer-events: none; }
 .editorial-hero-photo figcaption { position: absolute; z-index: 1; left: 20px; bottom: 17px; color: var(--ink-ivory); font-size: 11px; letter-spacing: .08em; }
 
-#portfolio { padding-top: clamp(36px, 5vw, 72px); }
+#portfolio { background: var(--bg-obsidian); padding-top: clamp(36px, 5vw, 72px); }
 .portfolio-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 22px); }
 .work-card { display: flex; flex-direction: column; min-width: 0; aspect-ratio: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; box-shadow: none; }
 .work-card:hover { transform: none; box-shadow: none; }
