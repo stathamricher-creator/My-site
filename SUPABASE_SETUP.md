@@ -1,55 +1,83 @@
 # Supabase setup — ATELIER NOIR
 
-This branch introduces the database foundation for cross-device booking synchronization.
+Project URL: `https://ppxaoszecieofyqiabyv.supabase.co`
 
-## What this migration creates
+## Current integration state
 
-- `studio_services`: public active service catalog; admin-only management.
-- `booking_slots`: master-managed appointment slots.
-- `bookings`: private customer bookings; readable and editable only by authenticated studio admins.
-- `studio_admins`: explicit allow-list of master accounts.
-- `get_public_slots(from, to)`: returns only available future slots, without exposing booking data.
-- `create_public_booking(...)`: validates service IDs and atomically claims a slot. A unique partial index prevents two active bookings for the same slot.
+The shared database schema is present in the connected Supabase project. The public booking Edge Function is deployed as `booking-api`; the old `booking-public-api` endpoint has been retired and returns HTTP 410.
 
-## Apply the migration
+Verified project data at the latest check:
+- 6 active service rows are present.
+- 26 appointment slots are present.
+- 0 customer bookings are present.
+- 0 master accounts are allow-listed in `studio_admins`.
+- RLS is enabled on all public application tables.
+- The private `booking-photos` Storage bucket exists (JPEG only, 4 MB limit).
+- Supabase Security Advisor returned no security lints.
 
-1. Create a Supabase project at https://database.new.
-2. Open **SQL Editor → New query**.
-3. Paste and run `supabase/migrations/20261210000100_booking_sync.sql`.
-4. In **Authentication → Users**, create the master's account (email/password).
-5. Copy that user's UUID and run this query in SQL Editor:
+The customer-facing form in `index.html` now loads services and available slots from the API, submits booking requests to the server, uploads reference photos to private Storage, and checks booking status using both booking code and phone number.
+
+**This is not yet production-ready.** The master dashboard has not been migrated to Supabase Auth or the shared database. The old browser PIN login is intentionally disabled. Do not publish the master dashboard or accept real customer bookings until the admin flow and end-to-end tests are complete.
+
+## Edge Function contract
+
+Endpoint:
+`POST https://ppxaoszecieofyqiabyv.supabase.co/functions/v1/booking-api`
+
+Browser headers:
+- `apikey: <publishable key>`
+- `Authorization: Bearer <publishable key>`
+- `Content-Type: application/json`
+
+Supported actions:
+- `{ "action": "services" }`
+- `{ "action": "slots", "from": "<ISO timestamp>", "to": "<ISO timestamp>" }`
+- `{ "action": "create", "slot_id": "<UUID>", "client_name": "...", "client_phone": "...", "client_messenger": "...", "client_comment": "...", "service_ids": ["..."], "photo_data_url": "data:image/jpeg;base64,..." }`
+- `{ "action": "status", "booking_code": "AN-XXXXXXXX", "phone": "..." }`
+
+The server derives price and duration from active service records. A database row lock plus a partial unique index prevents two active bookings for the same slot. The public status response does not return the master's private note. Rate limiting is applied to booking creation and status lookups.
+
+## Master account setup (still required)
+
+1. In Supabase Dashboard, open **Authentication → Users**.
+2. Create the master's account using the master's email and a strong password.
+3. Copy that user's UUID.
+4. Add the UUID to the allow-list using SQL Editor:
 
 ```sql
 insert into public.studio_admins (user_id)
-values ('PASTE_MASTER_AUTH_USER_UUID_HERE');
+values ('PASTE_MASTER_AUTH_USER_UUID_HERE')
+on conflict do nothing;
 ```
 
-Do not add an admin user from the public website. Only provision the master account from the Supabase dashboard.
+Only add a trusted studio owner account. Do not expose a public admin sign-up form.
 
-## Values needed to connect the website
+The frontend still needs a Supabase Auth sign-in flow and authenticated admin API operations for:
+- listing bookings and customer details;
+- changing booking status, cancellation and rescheduling;
+- managing slots and service catalogue;
+- reading reference photos from private Storage.
 
-From **Project Settings → API** (or the Connect dialog), copy:
-- Project URL
-- Publishable key (or legacy anon key)
+Until these are implemented and tested, the master dashboard is unavailable by design.
 
-The publishable/anon key may be used in browser code only with RLS enabled. Never put a secret/service-role key in `index.html`, GitHub, or any client-side file.
+## Keys and security
 
-## Important implementation notes
+The publishable key is safe to place in browser code when RLS and server-side validation are configured. Never put the Supabase secret/service-role key in `index.html`, GitHub, or any other client-side asset.
 
-- The existing site currently stores its state in browser storage. This migration alone does not switch the frontend to Supabase.
-- The frontend integration must be completed after the project URL and publishable key are available.
-- Existing demo bookings and slots in localStorage are not migrated automatically. The live slot calendar and service catalog must be seeded from the real studio settings.
-- Booking photos should be uploaded to a private Storage bucket. Store only the resulting object path in `bookings.photo_path`; do not store base64 images in PostgreSQL.
-- The current four-digit PIN in the HTML is not secure authentication. The master dashboard must be switched to Supabase Auth before it is exposed to real customer data.
-- The RPC currently treats each selectable slot as one booking start time. If services can overrun a slot or overlap based on duration, add interval-overlap validation before launch.
+Customer booking data is not publicly selectable. The public API routes all privileged database operations through the server-side Edge Function. RLS is enabled on the application tables; service-role-only RPCs are not granted to `anon` or `authenticated`.
 
-## Validation checklist before production
+## Release checklist
 
-- [ ] Run migration successfully in Supabase.
-- [ ] Add the master user to `studio_admins`.
-- [ ] Seed active services and future slots.
-- [ ] Verify anonymous users can list active services and available slots only.
-- [ ] Verify anonymous users cannot select bookings or access customer data.
-- [ ] Verify two simultaneous attempts for one slot result in exactly one booking.
-- [ ] Verify master sign-in and dashboard reads/updates work.
-- [ ] Configure private photo storage and retention.
+- [x] Shared database schema and RLS.
+- [x] Server-side service catalogue and availability reads.
+- [x] Atomic server-side booking creation.
+- [x] Public booking status lookup by code + phone.
+- [x] Private photo Storage bucket and server-side upload.
+- [x] Request rate limits.
+- [ ] Create and allow-list the real master Auth user.
+- [ ] Implement Supabase Auth in the master dashboard.
+- [ ] Implement authenticated admin CRUD and private photo access.
+- [ ] Test simultaneous booking attempts for one slot.
+- [ ] Test create, lookup, cancellation, rescheduling and slot release end-to-end.
+- [ ] Test on iOS Safari and Android Chrome.
+- [ ] Verify consent, privacy policy and data-retention requirements before launch.
