@@ -2736,7 +2736,7 @@
  </div>
  </div>
 
- <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
  <!-- Embedded Production Data Placeholder -->
  <script id="embeddedAtelierData">window.__EMBEDDED_ATELIER_DATA__ = window.__EMBEDDED_ATELIER_DATA__ || null;</script>
 
@@ -3094,10 +3094,10 @@
  let bookingApiBusy = false;
  const sb = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
  let adminSession = null;
- async function callBookingApi(payload) {
+ async function callBookingApi(payload, token) {
  const response = await fetch(BOOKING_API_URL, {
  method: 'POST',
- headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY },
+ headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (token || SUPABASE_KEY) },
  body: JSON.stringify(payload)
  });
  const data = await response.json().catch(() => ({}));
@@ -3766,7 +3766,7 @@ function openStatusModal(prefill) {
  host.querySelectorAll('[data-viewphoto]').forEach(btn=>btn.onclick=()=>{const b=state.bookings.find(x=>x.id===btn.getAttribute('data-viewphoto'));if(!b||!b.photo)return;document.getElementById('lightboxTitle').textContent='Фото-референс · '+b.name;document.getElementById('lightboxImg').src=b.photo;document.getElementById('lightboxActionWrap').innerHTML='';openModal('lightboxModal');});
  host.querySelectorAll('[data-bact]').forEach(btn=>btn.onclick=async()=>{
  const act=btn.getAttribute('data-bact'),id=btn.getAttribute('data-bid'),b=state.bookings.find(x=>x.id===id);if(!b)return;
- if(act==='complete'){const r=await sb.from('bookings').update({status:'completed'}).eq('id',id);if(r.error){showToast('Не удалось завершить запись');return;}await loadAdminData();renderDashboard();showToast('Запись завершена');return;}
+ if(act==='complete'){try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'complete'},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись завершена');}catch(e){showToast(e.message||'Не удалось завершить запись');}return;}
  const box=document.getElementById('bedit_'+id);
  if(act==='reschedule'){
  box.innerHTML=`<div class="form-grid" style="margin-bottom:8px;"><input type="date" id="rsDate_${id}" class="glass-input" value="${b.date}" /><input type="time" id="rsTime_${id}" class="glass-input" value="${b.time}" /></div><input type="text" id="rsNote_${id}" class="glass-input" placeholder="Комментарий клиенту" style="margin-bottom:8px;" value="${escHtml(b.note||'')}" /><button type="button" class="btn-glass btn-xs" id="rsSave_${id}">Сохранить перенос</button>`;
@@ -3775,13 +3775,11 @@ function openStatusModal(prefill) {
  let slot=await sb.from('booking_slots').select('id,is_open').eq('starts_at',at).maybeSingle();if(slot.error){showToast('Не удалось проверить время');return;}
  let slotId=slot.data&&slot.data.id;if(slot.data&&!slot.data.is_open){showToast('Слот закрыт');return;}
  if(!slotId){const c=await sb.from('booking_slots').insert({starts_at:at,is_open:true}).select('id').single();if(c.error){showToast('Не удалось создать слот');return;}slotId=c.data.id;}
- const occupied=await sb.from('bookings').select('id').eq('slot_id',slotId).neq('status','cancelled').neq('id',id).maybeSingle();if(occupied.error||occupied.data){showToast('Это время уже занято');return;}
- const u=await sb.from('bookings').update({slot_id:slotId,status:'rescheduled',master_note:note}).eq('id',id);if(u.error){showToast('Не удалось перенести запись');return;}
- await loadAdminData();renderDashboard();showToast('Запись перенесена');
+ try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'reschedule',target_slot_id:slotId,note},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись перенесена');}catch(e){showToast(e.message||'Это время уже занято');}
  };
  }else if(act==='cancel'){
  box.innerHTML=`<input type="text" id="cnNote_${id}" class="glass-input" placeholder="Причина отмены (увидит клиент)" style="margin-bottom:8px;" /><button type="button" class="btn-glass btn-danger btn-xs" id="cnSave_${id}">Подтвердить отмену</button>`;
- document.getElementById('cnSave_'+id).onclick=async()=>{const note=document.getElementById('cnNote_'+id).value.trim(),u=await sb.from('bookings').update({status:'cancelled',master_note:note}).eq('id',id);if(u.error){showToast('Не удалось отменить запись');return;}await loadAdminData();renderDashboard();showToast('Запись отменена');};
+ document.getElementById('cnSave_'+id).onclick=async()=>{const note=document.getElementById('cnNote_'+id).value.trim();try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'cancel',note},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись отменена');}catch(e){showToast(e.message||'Не удалось отменить запись');}};
  }
  });
  }
