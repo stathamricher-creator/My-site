@@ -6,6 +6,7 @@ This folder contains the Edge Function used by the public booking flow.
 - Public actions: service catalogue, open slots, create booking, booking status.
 - Admin action: requires a valid Supabase Auth access token and a row in `public.studio_admins`.
 - Client photos are stored in the private `booking-photos` bucket. Admins receive short-lived signed URLs.
+- Availability is calculated from the selected services' combined duration. Booking creation and rescheduling serialize mutations and reject overlapping visit intervals.
 - Booking creation and status lookup are rate-limited in Postgres.
 - The service-role key is read only from the Edge Function environment and is never shipped to the browser.
 
