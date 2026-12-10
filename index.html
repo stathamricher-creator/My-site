@@ -2247,8 +2247,8 @@
    }
    const deadline = setTimeout(() => reveal(false), 220);
    Promise.all([
-     document.fonts.load('500 64px "Cormorant Garamond"', 'Маникюр'),
-     document.fonts.load('italic 500 64px "Cormorant Garamond"', 'без спешки.')
+     document.fonts.load('500 64px "Cormorant Garamond"', 'Безупречный'),
+     document.fonts.load('italic 500 64px "Cormorant Garamond"', 'маникюр')
    ]).then(fonts => {
      clearTimeout(deadline);
      reveal(fonts.every(matches => matches.length > 0));
@@ -2305,7 +2305,7 @@
  <div class="container editorial-hero-grid">
  <div class="editorial-hero-copy">
  <p class="editorial-kicker">Студия маникюра в Москве</p>
- <h1 class="hero-h1" id="heroTitle"><span class="hero-line">Маникюр</span><br><span class="hero-line"><i>без спешки.</i></span></h1>
+ <h1 class="hero-h1" id="heroTitle"><span class="hero-line">Безупречный</span> <span class="hero-line"><i>маникюр</i></span> <span class="hero-line">в спокойной</span> <span class="hero-line">атмосфере.</span></h1>
  <p class="hero-subtitle">Точная форма, безупречный глянец и время, которое принадлежит только вам.</p>
  <div class="hero-cta-row">
  <a href="#services" class="btn-signature">
@@ -2316,8 +2316,13 @@
  </div>
  <div class="editorial-hero-tools">
  <button type="button" class="editorial-nearest" id="nearestCard">
- <span class="live-dot" id="nearestDot" aria-hidden="true"></span>
- <span><span class="editorial-nearest-label">Ближайшее окно</span><strong id="nearestValue">Проверяем расписание…</strong><span class="sr-only" id="nearestSub"></span></span>
+ <img id="nearestThumbImg" class="editorial-nearest-thumb" alt="" width="58" height="58">
+ <span class="editorial-nearest-copy">
+ <span class="editorial-nearest-label">Ближайшее окно</span>
+ <strong id="nearestValue">Проверяем расписание…</strong>
+ <span class="editorial-nearest-status"><span class="live-dot" id="nearestDot" aria-hidden="true"></span><span id="nearestSub"></span></span>
+ </span>
+ <svg class="ui-icon editorial-nearest-arrow" aria-hidden="true" focusable="false"><use href="#an-arrow-diagonal"></use></svg>
  </button>
  <button type="button" class="editorial-link" id="heroStatusBtn"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#an-clock"></use></svg>Статус записи</button>
  </div>
@@ -3056,6 +3061,7 @@
 
  function applyMedia() {
  document.getElementById('heroBgImg').src = getSiteMediaSrc('hero', 1080, 1440);
+ document.getElementById('nearestThumbImg').src = getSiteMediaSrc('interior', 320, 320);
  document.getElementById('aboutPhotoImg').src = getSiteMediaSrc('interior', 800, 800);
  }
 
