@@ -165,7 +165,7 @@ Deno.serve(async (req: Request) => {
     });
     if (error) return json({ error: "Could not retrieve booking status" }, 500);
     const booking = data?.[0] || null;
-    if (booking) delete booking.master_note;
+    // The master note is intentionally customer-visible: the UI labels it as a note the client will see.
     return json({ booking });
   }
 
