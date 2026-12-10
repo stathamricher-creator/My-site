@@ -3614,40 +3614,40 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  return '';
  }
 
- async function renderStatusSearch(qRaw) {
- const code=String(qRaw||'').trim().toUpperCase(),phone=document.getElementById('statusPhoneInput').value.trim(),wrap=document.getElementById('statusResultWrap');
- if(!code||!phone){wrap.innerHTML='<div style="font-size:13px;color:#8C7D6E;">Введите код записи и телефон, указанный при бронировании.</div>';return;}
+ async async function renderStatusSearch(qRaw) {
+ const code=String(qRaw||document.getElementById('statusSearchInput').value||'').trim().toUpperCase();
+ const phone=document.getElementById('statusPhoneInput').value.trim();
+ const wrap=document.getElementById('statusResultWrap');
+ if(!code||phone.replace(/\\D/g,'').length<10){
+ wrap.innerHTML='<div style="font-size:13px;color:#8C7D6E;">Введите код записи и полный номер телефона.</div>';
+ return;
+ }
  wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Проверяем запись...</div>';
  try{
- const result=await callBookingApi({action:'status',booking_code:code,phone}),b=result.booking;
+ const result=await callBookingApi({action:'status',booking_code:code,phone});
+ const b=result.booking;
  if(!b){wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Запись не найдена. Проверьте код и телефон.</div>';return;}
  const when=studioDateTimeParts(b.starts_at);
- wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div>${b.master_note?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(201,174,140,0.10);font-size:12px;color:#F4EDE4;">Комментарий мастера: ${escHtml(b.master_note)}</div>`:''}</div>`;
- }catch(error){wrap.innerHTML='<div style="font-size:13px;color:#E08D92;">Не удалось проверить запись. Попробуйте позже.</div>';}
+ wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div></div>`;
+ }catch(error){
+ wrap.innerHTML='<div style="font-size:13px;color:#E08D92;">Не удалось проверить запись. Проверьте код и телефон или попробуйте позже.</div>';
  }
- 
- function openStatusModal(prefill) {
- const quick = document.getElementById('statusQuickWrap');
- const codes = Array.isArray(state.clientCodes) ? state.clientCodes : [];
- quick.innerHTML = codes.length
- ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">${codes.map(c => `<button type="button" class="btn-glass btn-xs" data-qcode="${escHtml(c)}">${escHtml(c)}</button>`).join('')}</div>`
+}
+
+function openStatusModal(prefill) {
+ const quick=document.getElementById('statusQuickWrap');
+ const codes=Array.isArray(state.clientCodes)?state.clientCodes:[];
+ quick.innerHTML=codes.length
+ ? '<div style="font-size:11px;color:#B8A898;margin-bottom:6px;">Недавние коды на этом устройстве</div><div style="display:flex;flex-wrap:wrap;gap:6px;">'+codes.map(c=>'<button type="button" class="btn-glass btn-xs" data-qcode="'+escHtml(c)+'">'+escHtml(c)+'</button>').join('')+'</div>'
  : '';
- quick.querySelectorAll('[data-qcode]').forEach(btn => {
- btn.onclick = () => {
- const c = btn.getAttribute('data-qcode');
- document.getElementById('statusSearchInput').value = c;
- renderStatusSearch(c);
- };
+ quick.querySelectorAll('[data-qcode]').forEach(btn=>{
+ btn.onclick=()=>{document.getElementById('statusSearchInput').value=btn.getAttribute('data-qcode');};
  });
- if (prefill) {
- document.getElementById('statusSearchInput').value = prefill;
- renderStatusSearch(prefill);
- } else if (codes.length) {
- document.getElementById('statusSearchInput').value = codes[0];
- renderStatusSearch(codes[0]);
- }
+ document.getElementById('statusSearchInput').value=prefill||'';
+ document.getElementById('statusPhoneInput').value='';
+ document.getElementById('statusResultWrap').innerHTML='';
  openModal('statusModal');
- }
+}
 
  function openLegalModal(type) {
  const b = state.brand;
