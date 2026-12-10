@@ -146,6 +146,39 @@ Deno.serve(async (req: Request) => {
     return json({ booking: data?.[0] || null });
   }
 
+  if (action === "admin_update_booking") {
+    const authHeader = req.headers.get("Authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+    if (!token || token.length > 4096) return json({ error: "Требуется вход в кабинет мастера" }, 401);
+
+    const { data: authData, error: authError } = await admin.auth.getUser(token);
+    const user = authData?.user;
+    if (authError || !user) return json({ error: "Сессия мастера недействительна" }, 401);
+
+    const bookingId = String(body.booking_id || "");
+    const operation = String(body.operation || "");
+    const targetSlotId = body.target_slot_id ? String(body.target_slot_id) : null;
+    const note = String(body.note || "").slice(0, 1500);
+    if (!/^[0-9a-f-]{36}$/i.test(bookingId) ||
+        !["complete", "cancel", "reschedule"].includes(operation) ||
+        (targetSlotId && !/^[0-9a-f-]{36}$/i.test(targetSlotId))) {
+      return json({ error: "Некорректные параметры изменения записи" }, 400);
+    }
+
+    const { error } = await admin.rpc("admin_update_booking", {
+      p_admin_user_id: user.id,
+      p_booking_id: bookingId,
+      p_action: operation,
+      p_target_slot_id: targetSlotId,
+      p_note: note,
+    });
+    if (error) {
+      const denied = /not authorized/i.test(error.message || "");
+      return json({ error: denied ? "Нет доступа к кабинету этой студии" : "Не удалось изменить запись" }, denied ? 403 : 409);
+    }
+    return json({ success: true });
+  }
+
   if (action === "status") {
     try {
       if (!await rateLimit(req, "status", 25))
