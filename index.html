@@ -2971,12 +2971,12 @@
  }
 
  function isoDateOffset(days) {
- const d = new Date();
- d.setDate(d.getDate() + days);
- const y = d.getFullYear();
- const m = String(d.getMonth() + 1).padStart(2, '0');
- const day = String(d.getDate()).padStart(2, '0');
- return `${y}-${m}-${day}`;
+ const parts = new Intl.DateTimeFormat('en-CA', {
+ timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+ }).formatToParts(new Date());
+ const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+ const d = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) + days));
+ return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
  }
 
  function fmtDateRu(iso) {
@@ -3120,27 +3120,39 @@
  async function syncPublicCatalogueAndSlots() {
  try {
  const from = new Date(Date.now() - 86400000).toISOString();
- const to = new Date(Date.now() + 15*86400000).toISOString();
- const [slotResult, serviceResponse] = await Promise.all([
- callBookingApi({action:'slots',from,to}),
- fetch(SUPABASE_URL+'/rest/v1/studio_services?select=id,title,category,duration_minutes,price_rub&is_active=eq.true&order=sort_order.asc', {headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY}})
+ const to = new Date(Date.now() + 15 * 86400000).toISOString();
+ const [slotResult, serviceResult] = await Promise.all([
+ callBookingApi({ action: 'slots', from, to }),
+ callBookingApi({ action: 'services' })
  ]);
- if(!serviceResponse.ok) throw new Error('Не удалось загрузить каталог услуг');
- const services=await serviceResponse.json();
- const slotsByDate={}, slotIds={};
- (slotResult.slots||[]).forEach(slot=>{
- const p=studioDateTimeParts(slot.starts_at);
- if(!slotsByDate[p.date]) slotsByDate[p.date]=[];
+ const services = Array.isArray(serviceResult.services) ? serviceResult.services : [];
+ const slots = Array.isArray(slotResult.slots) ? slotResult.slots : [];
+ if (!services.length) throw new Error('Список услуг пока не опубликован');
+ const slotsByDate = {}, slotIds = {};
+ slots.forEach(slot => {
+ const p = studioDateTimeParts(slot.starts_at);
+ if (!slotsByDate[p.date]) slotsByDate[p.date] = [];
  slotsByDate[p.date].push(p.time);
- slotIds[p.date+'|'+p.time]=slot.id;
+ slotIds[p.date + '|' + p.time] = slot.id;
  });
- Object.keys(slotsByDate).forEach(d=>slotsByDate[d].sort());
- state.slots=slotsByDate; serverSlotIds=slotIds;
- if(Array.isArray(services)&&services.length) state.services=services.map(s=>({id:s.id,title:s.title,cat:s.category,duration:Number(s.duration_minutes),price:Number(s.price_rub)}));
- state.bookings=[]; backendReady=true;
+ Object.keys(slotsByDate).forEach(d => slotsByDate[d].sort());
+ state.slots = slotsByDate;
+ serverSlotIds = slotIds;
+ state.services = services.map(s => ({
+ id: String(s.id), title: s.title, cat: s.category,
+ duration: Number(s.duration_minutes), price: Number(s.price_rub)
+ }));
+ state.bookings = [];
+ draft.selectedIds = draft.selectedIds.filter(id => state.services.some(s => s.id === id));
+ if (!draft.selectedIds.length) draft.selectedIds = [state.services[0].id];
+ backendReady = true;
  renderServices(); renderBookingChips(); renderNearestSlot(); renderDateScroll(); validateForm();
- } catch(error) {
- backendReady=false; console.error('Booking backend unavailable:',error);
+ } catch (error) {
+ backendReady = false;
+ console.error('Booking backend unavailable:', error);
+ state.slots = {};
+ serverSlotIds = {};
+ renderNearestSlot(); renderDateScroll(); validateForm();
  showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
  }
  }
