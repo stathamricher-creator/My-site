@@ -2706,7 +2706,10 @@
  <input type="email" id="masterEmail" class="glass-input" autocomplete="username" placeholder="Email мастера" style="margin-bottom:8px;" />
  <input type="password" id="masterPassword" class="glass-input" autocomplete="current-password" placeholder="Пароль" style="margin-bottom:10px;" />
  <div id="pinError" style="font-size:12px;color:#E08D92;min-height:18px;margin-bottom:8px;"></div>
- <button type="button" class="btn-glass" id="masterLoginBtn" style="width:100%;">Войти в кабинет</button>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+ <button type="button" class="btn-glass" id="masterLoginBtn">Войти</button>
+ <button type="button" class="btn-glass" id="masterSignupBtn">Создать аккаунт</button>
+ </div>
  </div>
  </div>
 
@@ -3176,6 +3179,18 @@ async function masterLogin(){
  try{const r=await sb.auth.signInWithPassword({email,password});if(r.error)throw r.error;adminSession=r.data.session;await loadAdminData();closeModal('pinModal');renderDashboard();openModal('masterModal');}
  catch(e){if(sb)await sb.auth.signOut();adminSession=null;err.textContent=e.message||'Ошибка авторизации';}
  finally{btn.disabled=false;btn.textContent='Войти в кабинет';}
+}
+async function masterSignup(){
+ const email=document.getElementById('masterEmail').value.trim();
+ const password=document.getElementById('masterPassword').value;
+ const err=document.getElementById('pinError');
+ if(!email||password.length<8){err.textContent='Укажите email и пароль не короче 8 символов';return;}
+ err.textContent='Создаём аккаунт…';
+ try{
+  const result=await sb.auth.signUp({email,password});
+  if(result.error)throw result.error;
+  err.textContent='Аккаунт создан. Если пришло письмо подтверждения — подтвердите email. Затем сообщите владельцу проекта email аккаунта для выдачи доступа мастера.';
+ }catch(e){err.textContent=e.message||'Не удалось создать аккаунт';}
 }
 async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;closeModal('masterModal');await syncPublicCatalogueAndSlots();showToast('Вы вышли из кабинета');}
 
@@ -3685,6 +3700,7 @@ function openStatusModal(prefill) {
 
  function setupPinPad(){
  const login=document.getElementById('masterLoginBtn');if(login)login.onclick=masterLogin;
+ const signup=document.getElementById('masterSignupBtn');if(signup)signup.onclick=masterSignup;
  const pass=document.getElementById('masterPassword');if(pass)pass.addEventListener('keydown',e=>{if(e.key==='Enter')masterLogin();});
  const logout=document.getElementById('masterLogoutBtn');if(logout)logout.onclick=masterLogout;
  }
