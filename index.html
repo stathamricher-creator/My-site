@@ -3637,7 +3637,7 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  return '';
  }
 
- async function renderStatusSearch(qRaw) {
+ async async function renderStatusSearch(qRaw) {
  const code=String(qRaw||document.getElementById('statusSearchInput').value||'').trim().toUpperCase();
  const phone=document.getElementById('statusPhoneInput').value.trim();
  const wrap=document.getElementById('statusResultWrap');
