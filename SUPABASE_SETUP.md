@@ -26,7 +26,7 @@ The public form in `index.html`:
 - Checks booking status using both the booking code and phone number.
 - Stores only recent booking codes in browser storage, not a local copy of customer booking records.
 
-The database locks the selected slot during booking creation and has a partial unique index allowing only one non-cancelled booking per slot. The API rate-limits booking creation (8 attempts / 10 minutes per IP) and status lookups (25 / 10 minutes per IP).
+The availability API recalculates free slots for the exact selected service combination and its total duration. Booking creation and rescheduling take a transaction-level advisory lock and reject any interval that overlaps an existing non-cancelled visit; a partial unique index remains as a second guard. The API rate-limits booking creation (8 attempts / 10 minutes per IP) and status lookups (25 / 10 minutes per IP).
 
 ### Master dashboard
 
@@ -71,7 +71,7 @@ Public browser headers:
 
 Public actions:
 - `{ "action": "services" }`
-- `{ "action": "slots", "from": "<ISO timestamp>", "to": "<ISO timestamp>" }`
+- `{ "action": "slots", "from": "<ISO timestamp>", "to": "<ISO timestamp>", "service_ids": ["..."] }` (the server calculates combined duration and returns only non-overlapping slots)
 - `{ "action": "create", "slot_id": "<UUID>", "client_name": "...", "client_phone": "...", "client_messenger": "...", "client_comment": "...", "service_ids": ["..."], "photo_data_url": "data:image/jpeg;base64,..." }`
 - `{ "action": "status", "booking_code": "AN-XXXXXXXX", "phone": "..." }`
 
@@ -93,13 +93,13 @@ Admin actions require a valid Supabase Auth access token and a matching `studio_
 
 - [x] Shared database schema and RLS.
 - [x] Public service catalogue and availability reads.
-- [x] Atomic server-side booking creation and unique slot constraint.
+- [x] Atomic server-side booking creation, duration-aware overlap protection and unique slot constraint.
 - [x] Public status lookup by booking code + phone.
 - [x] Private photo Storage bucket and server-side upload.
 - [x] Request rate limits.
 - [x] Supabase Auth login UI in the master dashboard.
 - [x] RLS-protected admin data reads and slot/service management.
-- [x] Atomic server-side booking completion, cancellation and rescheduling.
+- [x] Atomic server-side booking completion, cancellation and duration-aware rescheduling.
 - [ ] Create and allow-list the real master Auth user.
 - [ ] Test simultaneous booking attempts for one slot.
 - [ ] Test create, lookup, cancellation, rescheduling and slot release end-to-end.
