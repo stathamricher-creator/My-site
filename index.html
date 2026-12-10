@@ -3022,16 +3022,15 @@
  return {
  brand: {
  studioName: 'ATELIER NOIR',
- subtitle: 'Студия маникюра · Москва.',
- address: 'Москва · Патриаршие пруды',
+ subtitle: 'Студия маникюра · Краснодар.',
+ address: 'Краснодар, ул. Красная, 174',
  hours: '10:00 — 22:00',
- phone: '+7 (999) 123-45-67',
- operatorName: 'ИП Соколова А.В.',
- operatorInn: '770412345678',
- operatorEmail: 'privacy@atelier-noir.ru',
+ phone: '+7 900 239-88-44',
+ operatorName: '',
+ operatorInn: '',
+ operatorEmail: '',
  tgToken: '',
- tgChatId: '',
- pin: '1234'
+ tgChatId: ''
  },
  services: [
  { id: 's1', cat: 'Маникюр', title: 'Авторский маникюр + покрытие гель-лак', duration: 90, price: 3900 },
@@ -3048,24 +3047,8 @@
  },
  portfolio: DEFAULT_PORTFOLIO_META.map(x => Object.assign({}, x)),
  slots,
- bookings: [
- {
- id: 'b1', code: 'AN-4108', date: isoDateOffset(-2), time: '12:30',
- services: [{ id: 's2', title: 'Укрепление и архитектура твёрдым гелем', price: 4800, duration: 120 }],
- total: 4800, duration: 120, name: 'Екатерина М.', phone: '+7 (916) 442-18-90',
- messenger: '@ekaterina_m', comment: 'Молочный нюд, мягкий овал', photo: '', status: 'completed', note: ''
- },
- {
- id: 'b2', code: 'AN-4215', date: isoDateOffset(1), time: '15:00',
- services: [
- { id: 's1', title: 'Авторский маникюр + покрытие гель-лак', price: 3900, duration: 90 },
- { id: 's6', title: 'Деликатный дизайн / микро-френч / втирка', price: 900, duration: 20 }
- ],
- total: 4800, duration: 110, name: 'Алина В.', phone: '+7 (925) 770-31-04',
- messenger: '@alina_v', comment: 'Микро-френч с золотом', photo: '', status: 'confirmed', note: ''
- }
- ],
- clientCodes: ['AN-4215'],
+ bookings: []
+ clientCodes: [],
  tgLogs: []
  };
  }
@@ -3074,6 +3057,10 @@
  const def = buildDefaultState();
  if (!p || !p.brand || !Array.isArray(p.services)) return def;
  p.media = Object.assign({ hero: '', interior: '', workspace: '' }, p.media || {});
+ delete p.brand.pin;
+ delete p.brand.tgToken;
+ delete p.brand.tgChatId;
+ p.bookings = [];
  if (!Array.isArray(p.portfolio) || p.portfolio.length !== 4) {
  p.portfolio = DEFAULT_PORTFOLIO_META.map(x => Object.assign({}, x));
  }
@@ -4113,7 +4100,7 @@
  <div class="field"><label>Адрес</label><input id="setAddress" class="glass-input" value="${escHtml(b.address)}" /></div>
  <div class="field"><label>Часы работы</label><input id="setHours" class="glass-input" value="${escHtml(b.hours)}" /></div>
  <div class="field"><label>Телефон</label><input id="setPhone" class="glass-input" value="${escHtml(b.phone)}" /></div>
- <div class="field"><label>PIN-код (4 цифры)</label><input id="setPin" class="glass-input" maxlength="4" value="${escHtml(b.pin)}" /></div>
+
  </div>
  <div class="kpi-label" style="margin:14px 0 10px;">Реквизиты оператора ПДн (152-ФЗ)</div>
  <div class="form-grid" style="margin-bottom:10px;">
@@ -4121,11 +4108,7 @@
  <div class="field"><label>ИНН</label><input id="setOpInn" class="glass-input" value="${escHtml(b.operatorInn)}" /></div>
  <div class="field"><label>Email</label><input id="setOpEmail" class="glass-input" value="${escHtml(b.operatorEmail)}" /></div>
  </div>
- <div class="kpi-label" style="margin:14px 0 10px;">Telegram Bot API</div>
- <div class="form-grid" style="margin-bottom:12px;">
- <div class="field"><label>Bot Token</label><input id="setTgToken" class="glass-input" value="${escHtml(b.tgToken)}" placeholder="123456:ABC..." /></div>
- <div class="field"><label>Chat ID</label><input id="setTgChat" class="glass-input" value="${escHtml(b.tgChatId)}" placeholder="123456789" /></div>
- </div>
+
  <div style="display:flex; flex-wrap:wrap; gap:8px;">
  <button type="button" class="btn-glass btn-xs" id="saveSetBtn">Сохранить</button>
  <button type="button" class="btn-glass btn-xs" id="testTgBtn">Тест Telegram</button>
@@ -4154,8 +4137,6 @@
  b.operatorName = document.getElementById('setOpName').value.trim();
  b.operatorInn = document.getElementById('setOpInn').value.trim();
  b.operatorEmail = document.getElementById('setOpEmail').value.trim();
- b.tgToken = document.getElementById('setTgToken').value.trim();
- b.tgChatId = document.getElementById('setTgChat').value.trim();
  saveState(); applyBrand(); showToast('Настройки сохранены');
  };
 
