@@ -2665,9 +2665,10 @@
  <h3 class="serif" style="font-size:28px; font-weight:300; color:#F6EFE6;">Статус записи</h3>
  <button type="button" class="modal-close" data-close="statusModal">&times;</button>
  </div>
- <div style="display:flex; gap:8px; margin-bottom:14px;">
- <input type="text" id="statusSearchInput" class="glass-input" placeholder="Код (AN-4108) или телефон" />
- <button type="button" class="btn-glass" id="statusSearchBtn" style="flex-shrink:0;">Найти</button>
+ <div style="display:grid; gap:8px; margin-bottom:14px;">
+ <input type="text" id="statusSearchInput" class="glass-input" placeholder="Код записи (AN-4108)" autocomplete="off" />
+ <input type="tel" id="statusPhoneInput" class="glass-input" placeholder="Телефон, указанный при записи" autocomplete="tel" />
+ <button type="button" class="btn-glass" id="statusSearchBtn">Найти запись</button>
  </div>
  <div id="statusQuickWrap" style="margin-bottom:14px;"></div>
  <div id="statusResultWrap"></div>
@@ -2701,12 +2702,14 @@
  <h3 class="serif" style="font-size:25px; font-weight:300; color:#F6EFE6;">Кабинет мастера</h3>
  <button type="button" class="modal-close" data-close="pinModal">&times;</button>
  </div>
- <div style="font-size:12.5px; color:#B8A898;">Введите PIN-код</div>
- <div class="pin-dots" id="pinDots">
- <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+ <div style="font-size:12.5px;color:#B8A898;margin-bottom:12px;">Защищённый вход мастера</div>
+ <input type="email" id="masterEmail" class="glass-input" autocomplete="username" placeholder="Email мастера" style="margin-bottom:8px;" />
+ <input type="password" id="masterPassword" class="glass-input" autocomplete="current-password" placeholder="Пароль" style="margin-bottom:10px;" />
+ <div id="pinError" style="font-size:12px;color:#E08D92;min-height:18px;margin-bottom:8px;"></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+ <button type="button" class="btn-glass" id="masterLoginBtn">Войти</button>
+ <button type="button" class="btn-glass" id="masterSignupBtn">Создать аккаунт</button>
  </div>
- <div id="pinError" style="font-size:12px; color:#E08D92; min-height:18px; margin-bottom:10px;"></div>
- <div class="pin-keypad" id="pinKeypad"></div>
  </div>
  </div>
 
@@ -2717,7 +2720,10 @@
  <span class="sec-eyebrow" style="font-size:9.5px; margin-bottom:2px;">Кабинет мастера</span>
  <h3 class="serif" style="font-size:28px; font-weight:300; color:#F6EFE6;" data-brand="studioName">ATELIER NOIR</h3>
  </div>
+ <div style="display:flex;gap:8px;align-items:center;">
+ <button type="button" class="btn-glass btn-xs" id="masterLogoutBtn">Выйти</button>
  <button type="button" class="modal-close" data-close="masterModal">&times;</button>
+ </div>
  </div>
 
  <div class="dash-tabs" id="dashTabs">
@@ -2733,6 +2739,7 @@
  </div>
  </div>
 
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
  <!-- Embedded Production Data Placeholder -->
  <script id="embeddedAtelierData">window.__EMBEDDED_ATELIER_DATA__ = window.__EMBEDDED_ATELIER_DATA__ || null;</script>
 
@@ -2970,12 +2977,12 @@
  }
 
  function isoDateOffset(days) {
- const d = new Date();
- d.setDate(d.getDate() + days);
- const y = d.getFullYear();
- const m = String(d.getMonth() + 1).padStart(2, '0');
- const day = String(d.getDate()).padStart(2, '0');
- return `${y}-${m}-${day}`;
+ const parts = new Intl.DateTimeFormat('en-CA', {
+ timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+ }).formatToParts(new Date());
+ const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+ const d = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) + days));
+ return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
  }
 
  function fmtDateRu(iso) {
@@ -3021,16 +3028,15 @@
  return {
  brand: {
  studioName: 'ATELIER NOIR',
- subtitle: 'Студия маникюра · Москва.',
- address: 'Москва · Патриаршие пруды',
+ subtitle: 'Студия маникюра · Краснодар.',
+ address: 'Краснодар, ул. Красная, 174',
  hours: '10:00 — 22:00',
- phone: '+7 (999) 123-45-67',
- operatorName: 'ИП Соколова А.В.',
- operatorInn: '770412345678',
- operatorEmail: 'privacy@atelier-noir.ru',
+ phone: '+7 900 239-88-44',
+ operatorName: '',
+ operatorInn: '',
+ operatorEmail: '',
  tgToken: '',
- tgChatId: '',
- pin: '1234'
+ tgChatId: ''
  },
  services: [
  { id: 's1', cat: 'Маникюр', title: 'Авторский маникюр + покрытие гель-лак', duration: 90, price: 3900 },
@@ -3047,24 +3053,8 @@
  },
  portfolio: DEFAULT_PORTFOLIO_META.map(x => Object.assign({}, x)),
  slots,
- bookings: [
- {
- id: 'b1', code: 'AN-4108', date: isoDateOffset(-2), time: '12:30',
- services: [{ id: 's2', title: 'Укрепление и архитектура твёрдым гелем', price: 4800, duration: 120 }],
- total: 4800, duration: 120, name: 'Екатерина М.', phone: '+7 (916) 442-18-90',
- messenger: '@ekaterina_m', comment: 'Молочный нюд, мягкий овал', photo: '', status: 'completed', note: ''
- },
- {
- id: 'b2', code: 'AN-4215', date: isoDateOffset(1), time: '15:00',
- services: [
- { id: 's1', title: 'Авторский маникюр + покрытие гель-лак', price: 3900, duration: 90 },
- { id: 's6', title: 'Деликатный дизайн / микро-френч / втирка', price: 900, duration: 20 }
- ],
- total: 4800, duration: 110, name: 'Алина В.', phone: '+7 (925) 770-31-04',
- messenger: '@alina_v', comment: 'Микро-френч с золотом', photo: '', status: 'confirmed', note: ''
- }
- ],
- clientCodes: ['AN-4215'],
+ bookings: [],
+ clientCodes: [],
  tgLogs: []
  };
  }
@@ -3073,6 +3063,11 @@
  const def = buildDefaultState();
  if (!p || !p.brand || !Array.isArray(p.services)) return def;
  p.media = Object.assign({ hero: '', interior: '', workspace: '' }, p.media || {});
+ delete p.brand.pin;
+ delete p.brand.tgToken;
+ delete p.brand.tgChatId;
+ p.bookings = [];
+ p.tgLogs = [];
  if (!Array.isArray(p.portfolio) || p.portfolio.length !== 4) {
  p.portfolio = DEFAULT_PORTFOLIO_META.map(x => Object.assign({}, x));
  }
@@ -3091,7 +3086,142 @@
  }
 
  let state = loadState();
- function saveState() { SafeStore.set(STORE_KEY, JSON.stringify(state)); }
+ function saveState() {
+ const persisted = Object.assign({}, state, { bookings: [], tgLogs: [] });
+ persisted.brand = Object.assign({}, state.brand || {});
+ delete persisted.brand.pin;
+ delete persisted.brand.tgToken;
+ delete persisted.brand.tgChatId;
+ SafeStore.set(STORE_KEY, JSON.stringify(persisted));
+}
+
+
+ const SUPABASE_URL = 'https://ppxaoszecieofyqiabyv.supabase.co';
+ const SUPABASE_KEY = 'sb_publishable_uSxL2s6ssxaoCk7qFW9VZg_Qpi6ltQB';
+ const BOOKING_API_URL = SUPABASE_URL + '/functions/v1/booking-api';
+ const STUDIO_TIME_ZONE = 'Europe/Moscow';
+ let serverSlotIds = {};
+ let backendReady = false;
+ let bookingApiBusy = false;
+ const sb = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+ let adminSession = null;
+ async function callBookingApi(payload, token) {
+ const response = await fetch(BOOKING_API_URL, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (token || SUPABASE_KEY) },
+ body: JSON.stringify(payload)
+ });
+ const data = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error(data.error || 'Ошибка сервера');
+ return data;
+ }
+ function studioDateTimeParts(iso) {
+ const parts = new Intl.DateTimeFormat('en-CA', { timeZone: STUDIO_TIME_ZONE, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date(iso));
+ const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+ return { date:p.year+'-'+p.month+'-'+p.day, time:p.hour+':'+p.minute };
+ }
+ let availabilityRequestId = 0;
+async function refreshAvailabilityForSelectedServices() {
+ const requestId = ++availabilityRequestId;
+ backendReady = false;
+ validateForm();
+ if (!draft.selectedIds.length) {
+ state.slots = {}; serverSlotIds = {}; draft.date = ''; draft.time = '';
+ backendReady = true;
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ return;
+ }
+ try {
+ const from = new Date(Date.now() - 86400000).toISOString();
+ const to = new Date(Date.now() + 15 * 86400000).toISOString();
+ const result = await callBookingApi({
+ action: 'slots', from, to, service_ids: draft.selectedIds.slice()
+ });
+ if (requestId !== availabilityRequestId) return;
+ const slots = Array.isArray(result.slots) ? result.slots : [];
+ const slotsByDate = {}, slotIds = {};
+ slots.forEach(slot => {
+ const p = studioDateTimeParts(slot.starts_at);
+ if (!slotsByDate[p.date]) slotsByDate[p.date] = [];
+ slotsByDate[p.date].push(p.time);
+ slotIds[p.date + '|' + p.time] = slot.id;
+ });
+ Object.keys(slotsByDate).forEach(d => slotsByDate[d].sort());
+ state.slots = slotsByDate; serverSlotIds = slotIds;
+ backendReady = true;
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ } catch (error) {
+ if (requestId !== availabilityRequestId) return;
+ backendReady = false; state.slots = {}; serverSlotIds = {};
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ showToast(error.message || 'Не удалось обновить свободное время');
+ }
+}
+
+async function syncPublicCatalogueAndSlots() {
+ backendReady = false;
+ validateForm();
+ try {
+ const serviceResult = await callBookingApi({ action: 'services' });
+ const services = Array.isArray(serviceResult.services) ? serviceResult.services : [];
+ if (!services.length) throw new Error('Список услуг пока не опубликован');
+ state.services = services.map(s => ({
+ id: String(s.id), title: s.title, cat: s.category,
+ duration: Number(s.duration_minutes), price: Number(s.price_rub)
+ }));
+ state.bookings = [];
+ draft.selectedIds = draft.selectedIds.filter(id => state.services.some(s => s.id === id));
+ if (!draft.selectedIds.length) draft.selectedIds = [state.services[0].id];
+ renderServices(); renderBookingChips();
+ await refreshAvailabilityForSelectedServices();
+ } catch (error) {
+ backendReady = false; state.slots = {}; serverSlotIds = {};
+ renderNearestSlot(); renderDateScroll(); validateForm();
+ showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
+ }
+}
+async function loadAdminData(){
+ if(!sb||!adminSession)throw new Error('Войдите в аккаунт мастера');
+ const member=await sb.from('studio_admins').select('user_id').eq('user_id',adminSession.user.id).maybeSingle();
+ if(member.error||!member.data)throw new Error('Пользователь не добавлен в список администраторов студии. Обратитесь к владельцу проекта.');
+ const [services,slots,bookings]=await Promise.all([
+ sb.from('studio_services').select('id,title,category,duration_minutes,price_rub').eq('is_active',true).order('sort_order'),
+ sb.from('booking_slots').select('id,starts_at').eq('is_open',true).gte('starts_at',new Date(Date.now()-86400000).toISOString()).order('starts_at'),
+ sb.from('bookings').select('*,booking_slots(starts_at)').order('created_at',{ascending:false}).limit(500)
+ ]);
+ if(services.error)throw services.error;if(slots.error)throw slots.error;if(bookings.error)throw bookings.error;
+ state.services=(services.data||[]).map(x=>({id:x.id,title:x.title,cat:x.category,duration:x.duration_minutes,price:x.price_rub}));
+ const slotMap={},slotIds={};
+ (slots.data||[]).forEach(x=>{const p=studioDateTimeParts(x.starts_at);if(!slotMap[p.date])slotMap[p.date]=[];slotMap[p.date].push(p.time);slotIds[p.date+'|'+p.time]=x.id;});
+ Object.keys(slotMap).forEach(d=>slotMap[d].sort());state.slots=slotMap;serverSlotIds=slotIds;
+ state.bookings=await Promise.all((bookings.data||[]).map(async b=>{
+ const at=b.booking_slots&&b.booking_slots.starts_at,when=at?studioDateTimeParts(at):{date:'',time:''};let photo='';
+ if(b.photo_path){const r=await sb.storage.from('booking-photos').createSignedUrl(b.photo_path,300);if(!r.error&&r.data)photo=r.data.signedUrl;}
+ return {id:b.id,code:b.booking_code,date:when.date,time:when.time,services:b.service_snapshot||[],total:b.total_price_rub,duration:b.duration_minutes,name:b.client_name,phone:b.client_phone,messenger:b.client_messenger,comment:b.client_comment,photo,status:b.status,note:b.master_note||''};
+ }));
+ renderServices();renderBookingChips();renderNearestSlot();renderDateScroll();
+}
+async function masterLogin(){
+ const email=document.getElementById('masterEmail').value.trim(),password=document.getElementById('masterPassword').value,err=document.getElementById('pinError'),btn=document.getElementById('masterLoginBtn');
+ err.textContent='';if(!email||!password){err.textContent='Введите email и пароль';return;}
+ btn.disabled=true;btn.textContent='Входим…';
+ try{const r=await sb.auth.signInWithPassword({email,password});if(r.error)throw r.error;adminSession=r.data.session;await loadAdminData();closeModal('pinModal');renderDashboard();openModal('masterModal');}
+ catch(e){if(sb)await sb.auth.signOut();adminSession=null;err.textContent=e.message||'Ошибка авторизации';}
+ finally{btn.disabled=false;btn.textContent='Войти в кабинет';}
+}
+async function masterSignup(){
+ const email=document.getElementById('masterEmail').value.trim();
+ const password=document.getElementById('masterPassword').value;
+ const err=document.getElementById('pinError');
+ if(!email||password.length<8){err.textContent='Укажите email и пароль не короче 8 символов';return;}
+ err.textContent='Создаём аккаунт…';
+ try{
+  const result=await sb.auth.signUp({email,password});
+  if(result.error)throw result.error;
+  err.textContent='Аккаунт создан. Если пришло письмо подтверждения — подтвердите email. Затем сообщите владельцу проекта email аккаунта для выдачи доступа мастера.';
+ }catch(e){err.textContent=e.message||'Не удалось создать аккаунт';}
+}
+async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;closeModal('masterModal');await syncPublicCatalogueAndSlots();showToast('Вы вышли из кабинета');}
 
  const draft = { selectedIds: ['s1'], date: '', time: '', photo: '' };
  const detectedLocalMedia = {};
@@ -3258,9 +3388,13 @@
  const id = row.getAttribute('data-sid');
  const i = draft.selectedIds.indexOf(id);
  if (i >= 0) draft.selectedIds.splice(i, 1);
- else draft.selectedIds.push(id);
+ else {
+ if (draft.selectedIds.length >= 12) { showToast('Можно выбрать не более 12 услуг'); return; }
+ draft.selectedIds.push(id);
+ }
  renderServices();
  renderBookingChips();
+ refreshAvailabilityForSelectedServices();
  validateForm();
  };
  });
@@ -3290,6 +3424,7 @@
  draft.selectedIds = draft.selectedIds.filter(x => x !== btn.getAttribute('data-rmsrv'));
  renderServices();
  renderBookingChips();
+ refreshAvailabilityForSelectedServices();
  validateForm();
  };
  });
@@ -3306,7 +3441,8 @@
  const scroll = document.getElementById('dateScroll');
 
  if (!dates.length) {
- scroll.innerHTML = '<div style="font-size:13px; color:#B8A898;">Свободных дат пока нет.</div>';
+ draft.date = ''; draft.time = '';
+ scroll.innerHTML = '<div style="font-size:13px; color:#B8A898;">Для выбранных услуг свободных дат пока нет.</div>';
  document.getElementById('timeSlotsWrap').innerHTML = '';
  return;
  }
@@ -3366,7 +3502,8 @@
  const consent = document.getElementById('consent152').checked;
 
  let msg = '';
- if (!sel.length) msg = 'Выберите хотя бы одну услугу';
+ if (!backendReady) msg = 'Загружаем актуальное расписание…';
+ else if (!sel.length) msg = 'Выберите хотя бы одну услугу';
  else if (!draft.date || !draft.time) msg = 'Выберите дату и время';
  else if (name.length < 2) msg = 'Укажите ваше имя';
  else if (digits.length < 11) msg = 'Введите корректный номер телефона';
@@ -3493,55 +3630,29 @@
  saveState();
  }
 
- function submitBooking() {
- const sel = getSelectedServices();
- if (!sel.length || !draft.date || !draft.time) return;
-
- const code = 'AN-' + Math.floor(1000 + Math.random() * 9000);
- const total = sel.reduce((a, s) => a + Number(s.price), 0);
- const duration = sel.reduce((a, s) => a + Number(s.duration), 0);
-
- const booking = {
- id: 'b_' + Date.now(),
- code,
- date: draft.date,
- time: draft.time,
- services: sel.map(s => ({ id: s.id, title: s.title, price: s.price, duration: s.duration })),
- total,
- duration,
- name: document.getElementById('clientName').value.trim(),
- phone: document.getElementById('clientPhone').value.trim(),
- messenger: document.getElementById('clientMessenger').value.trim(),
- comment: document.getElementById('clientComment').value.trim(),
- photo: draft.photo,
- status: 'confirmed',
- note: ''
- };
-
- state.bookings.unshift(booking);
- if (!Array.isArray(state.clientCodes)) state.clientCodes = [];
- state.clientCodes.unshift(code);
- if (state.clientCodes.length > 5) state.clientCodes.length = 5;
- saveState();
- sendTelegramNotification(booking);
-
- document.getElementById('passCode').textContent = code;
- document.getElementById('passDetails').innerHTML = `
- <div><strong style="color:#F4EDE4;">Дата и время:</strong> ${fmtDateRu(booking.date)} (${booking.date}) · ${booking.time}</div>
- <div><strong style="color:#F4EDE4;">Услуги:</strong> ${booking.services.map(s => escHtml(s.title)).join(', ')}</div>
- <div><strong style="color:#F4EDE4;">Итого:</strong> ${fmtMoney(booking.total)} (${booking.duration} мин)</div>
- <div><strong style="color:#F4EDE4;">Клиент:</strong> ${escHtml(booking.name)} · ${escHtml(booking.phone)}</div>
- ${booking.photo ? `<div style="margin-top:10px;"><img src="${booking.photo}" alt="Референс" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid rgba(235,216,194,0.28);" /></div>` : ''}
- `;
-
- document.getElementById('bookingFormWrap').style.display = 'none';
- document.getElementById('passView').classList.add('visible');
-
- renderNearestSlot();
- renderDateScroll();
- showToast('Запись подтверждена');
+ async function submitBooking() {
+ if(bookingApiBusy)return;
+ const sel=getSelectedServices();
+ if(!backendReady||!sel.length||!draft.date||!draft.time){showToast('Онлайн-запись ещё загружается. Попробуйте через несколько секунд.');return;}
+ const slotId=serverSlotIds[draft.date+'|'+draft.time];
+ if(!slotId){await syncPublicCatalogueAndSlots();showToast('Время обновлено. Проверьте доступные слоты.');return;}
+ const btn=document.getElementById('submitBookingBtn');bookingApiBusy=true;
+ if(btn){btn.disabled=true;const label=btn.querySelector('.btn-signature-text');if(label)label.textContent='Отправка...';}
+ try{
+ const response=await callBookingApi({action:'create',slot_id:slotId,client_name:document.getElementById('clientName').value.trim(),client_phone:document.getElementById('clientPhone').value.trim(),client_messenger:document.getElementById('clientMessenger').value.trim(),client_comment:document.getElementById('clientComment').value.trim(),service_ids:sel.map(s=>s.id),photo_data_url:draft.photo||null});
+ const saved=response.booking;if(!saved)throw new Error('Сервер не подтвердил запись');
+ const when=studioDateTimeParts(saved.starts_at);
+ const booking={id:saved.id,code:saved.booking_code,date:when.date,time:when.time,services:saved.service_snapshot||[],total:Number(saved.total_price_rub),duration:Number(saved.duration_minutes),name:document.getElementById('clientName').value.trim(),phone:document.getElementById('clientPhone').value.trim(),messenger:document.getElementById('clientMessenger').value.trim(),comment:document.getElementById('clientComment').value.trim(),photo:draft.photo,status:'confirmed',note:''};
+ if(!Array.isArray(state.clientCodes))state.clientCodes=[];
+ state.clientCodes.unshift(booking.code);state.clientCodes=state.clientCodes.slice(0,5);saveState();sendTelegramNotification(booking);
+ document.getElementById('passCode').textContent=booking.code;
+ document.getElementById('passDetails').innerHTML=`<div><strong style="color:#F4EDE4;">Дата и время:</strong> ${fmtDateRu(booking.date)} (${booking.date}) · ${booking.time}</div><div><strong style="color:#F4EDE4;">Услуги:</strong> ${booking.services.map(s=>escHtml(s.title)).join(', ')}</div><div><strong style="color:#F4EDE4;">Итого:</strong> ${fmtMoney(booking.total)} (${booking.duration} мин)</div><div><strong style="color:#F4EDE4;">Клиент:</strong> ${escHtml(booking.name)} · ${escHtml(booking.phone)}</div>${booking.photo?`<div style="margin-top:10px;"><img src="${booking.photo}" alt="Референс" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid rgba(235,216,194,0.28);" /></div>`:''}`;
+ document.getElementById('bookingFormWrap').style.display='none';document.getElementById('passView').classList.add('visible');
+ await syncPublicCatalogueAndSlots();showToast('Запись подтверждена');
+ }catch(error){showToast(error.message||'Не удалось создать запись');await syncPublicCatalogueAndSlots();}
+ finally{bookingApiBusy=false;if(btn){const label=btn.querySelector('.btn-signature-text');if(label)label.textContent='Подтвердить запись';validateForm();}}
  }
-
+ 
  /* ----------------------------------------------------------------------
  7. STATUS TRACKER & LEGAL MODALS
  ---------------------------------------------------------------------- */
@@ -3553,56 +3664,40 @@
  return '';
  }
 
- function renderStatusSearch(qRaw) {
- const q = String(qRaw || '').trim().toLowerCase();
- const wrap = document.getElementById('statusResultWrap');
- if (!q) {
- wrap.innerHTML = '<div style="font-size:13px; color:#8C7D6E;">Введите код записи или номер телефона.</div>';
+ async function renderStatusSearch(qRaw) {
+ const code=String(qRaw||document.getElementById('statusSearchInput').value||'').trim().toUpperCase();
+ const phone=document.getElementById('statusPhoneInput').value.trim();
+ const wrap=document.getElementById('statusResultWrap');
+ if(!code||phone.replace(/\\D/g,'').length<10){
+ wrap.innerHTML='<div style="font-size:13px;color:#8C7D6E;">Введите код записи и полный номер телефона.</div>';
  return;
  }
- const digits = q.replace(/\D/g, '');
- const found = state.bookings.filter(b =>
- b.code.toLowerCase() === q || (digits.length >= 6 && b.phone.replace(/\D/g, '').includes(digits))
- );
- if (!found.length) {
- wrap.innerHTML = '<div style="font-size:13px; color:#B8A898;">Запись не найдена.</div>';
- return;
+ wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Проверяем запись...</div>';
+ try{
+ const result=await callBookingApi({action:'status',booking_code:code,phone});
+ const b=result.booking;
+ if(!b){wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Запись не найдена. Проверьте код и телефон.</div>';return;}
+ const when=studioDateTimeParts(b.starts_at);
+ wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div>${b.master_note?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(201,174,140,0.10);font-size:12px;color:#F4EDE4;">Комментарий мастера: ${escHtml(b.master_note)}</div>`:''}</div>`;
+ }catch(error){
+ wrap.innerHTML='<div style="font-size:13px;color:#E08D92;">Не удалось проверить запись. Проверьте код и телефон или попробуйте позже.</div>';
  }
- wrap.innerHTML = found.map(b => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
- <span class="serif tabular" style="font-size:22px; color:#E2CCB1;">${escHtml(b.code)}</span>
- ${statusBadgeHtml(b.status)}
- </div>
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:4px;">${fmtDateRu(b.date)} (${b.date}) · ${b.time}</div>
- <div style="font-size:12.5px; color:#B8A898;">${b.services.map(s => escHtml(s.title)).join(', ')} · ${fmtMoney(b.total)}</div>
- ${b.note ? `<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(201,174,140,0.10); font-size:12px; color:#F4EDE4;">Комментарий мастера: ${escHtml(b.note)}</div>` : ''}
- </div>
- `).join('');
- }
+}
 
- function openStatusModal(prefill) {
- const quick = document.getElementById('statusQuickWrap');
- const codes = Array.isArray(state.clientCodes) ? state.clientCodes : [];
- quick.innerHTML = codes.length
- ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">${codes.map(c => `<button type="button" class="btn-glass btn-xs" data-qcode="${escHtml(c)}">${escHtml(c)}</button>`).join('')}</div>`
+function openStatusModal(prefill) {
+ const quick=document.getElementById('statusQuickWrap');
+ const codes=Array.isArray(state.clientCodes)?state.clientCodes:[];
+ quick.innerHTML=codes.length
+ ? '<div style="font-size:11px;color:#B8A898;margin-bottom:6px;">Недавние коды на этом устройстве</div><div style="display:flex;flex-wrap:wrap;gap:6px;">'+codes.map(c=>'<button type="button" class="btn-glass btn-xs" data-qcode="'+escHtml(c)+'">'+escHtml(c)+'</button>').join('')+'</div>'
  : '';
- quick.querySelectorAll('[data-qcode]').forEach(btn => {
- btn.onclick = () => {
- const c = btn.getAttribute('data-qcode');
- document.getElementById('statusSearchInput').value = c;
- renderStatusSearch(c);
- };
+ quick.querySelectorAll('[data-qcode]').forEach(btn=>{
+ btn.onclick=()=>{document.getElementById('statusSearchInput').value=btn.getAttribute('data-qcode');};
  });
- if (prefill) {
- document.getElementById('statusSearchInput').value = prefill;
- renderStatusSearch(prefill);
- } else if (codes.length) {
- document.getElementById('statusSearchInput').value = codes[0];
- renderStatusSearch(codes[0]);
- }
+ document.getElementById('statusSearchInput').value=prefill||'';
+ document.getElementById('statusPhoneInput').value='';
+ document.getElementById('statusResultWrap').innerHTML='';
  openModal('statusModal');
- }
+}
 
  function openLegalModal(type) {
  const b = state.brand;
@@ -3638,44 +3733,12 @@
  });
  }
 
- function handlePinDigit(ch) {
- if (pinBuffer.length >= 4) return;
- pinBuffer += ch;
- renderPinDots();
- if (pinBuffer.length === 4) {
- if (pinBuffer === state.brand.pin) {
- closeModal('pinModal');
- pinBuffer = '';
- renderPinDots();
- renderDashboard();
- openModal('masterModal');
- } else {
- document.getElementById('pinError').textContent = 'Неверный PIN-код';
- setTimeout(() => { pinBuffer = ''; renderPinDots(); }, 320);
+ function setupPinPad(){
+ const login=document.getElementById('masterLoginBtn');if(login)login.onclick=masterLogin;
+ const signup=document.getElementById('masterSignupBtn');if(signup)signup.onclick=masterSignup;
+ const pass=document.getElementById('masterPassword');if(pass)pass.addEventListener('keydown',e=>{if(e.key==='Enter')masterLogin();});
+ const logout=document.getElementById('masterLogoutBtn');if(logout)logout.onclick=masterLogout;
  }
- }
- }
-
- function setupPinPad() {
- const pad = document.getElementById('pinKeypad');
- const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
- pad.innerHTML = keys.map(k => `<button type="button" class="pin-key tabular" data-pk="${k}">${k}</button>`).join('');
- pad.querySelectorAll('.pin-key').forEach(btn => {
- btn.onclick = () => {
- const k = btn.getAttribute('data-pk');
- document.getElementById('pinError').textContent = '';
- if (k === 'C') { pinBuffer = ''; renderPinDots(); }
- else if (k === '⌫') { pinBuffer = pinBuffer.slice(0, -1); renderPinDots(); }
- else handlePinDigit(k);
- };
- });
- window.addEventListener('keydown', e => {
- if (!document.getElementById('pinModal').classList.contains('open')) return;
- if (/^[0-9]$/.test(e.key)) handlePinDigit(e.key);
- else if (e.key === 'Backspace') { pinBuffer = pinBuffer.slice(0, -1); renderPinDots(); }
- });
- }
-
  let activeTab = 'analytics';
 
  function renderDashboard() {
@@ -3741,189 +3804,49 @@
  `;
  }
 
- function renderDashBookings(host) {
- host.innerHTML = state.bookings.length ? state.bookings.map(b => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
- <span class="serif tabular" style="font-size:22px; color:#E2CCB1;">${escHtml(b.code)} · ${fmtDateRu(b.date)} ${b.time}</span>
- ${statusBadgeHtml(b.status)}
- </div>
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:4px;">${escHtml(b.name)} · <span class="tabular">${escHtml(b.phone)}</span></div>
- <div style="font-size:12.5px; color:#B8A898; margin-bottom:8px;">${b.services.map(s => escHtml(s.title)).join(', ')} · <strong style="color:#E2CCB1;">${fmtMoney(b.total)}</strong></div>
- ${b.comment ? `<div style="font-size:12px; color:#B8A898; margin-bottom:8px;">Комментарий: ${escHtml(b.comment)}</div>` : ''}
- ${b.photo ? `<div style="margin-bottom:10px;"><button type="button" class="btn-glass btn-xs" data-viewphoto="${escHtml(b.id)}">Смотреть фото-референс</button></div>` : ''}
- <div style="display:flex; flex-wrap:wrap; gap:6px;">
- ${b.status !== 'completed' && b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-xs" data-bact="complete" data-bid="${escHtml(b.id)}">Завершить</button>` : ''}
- ${b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-xs" data-bact="reschedule" data-bid="${escHtml(b.id)}">Перенести</button>` : ''}
- ${b.status !== 'cancelled' ? `<button type="button" class="btn-glass btn-danger btn-xs" data-bact="cancel" data-bid="${escHtml(b.id)}">Отменить</button>` : ''}
- </div>
- <div id="bedit_${escHtml(b.id)}" style="margin-top:10px;"></div>
- </div>
- `).join('') : '<div class="dash-card" style="color:#8C7D6E;">Записей пока нет.</div>';
-
- host.querySelectorAll('[data-viewphoto]').forEach(btn => {
- btn.onclick = () => {
- const b = state.bookings.find(x => x.id === btn.getAttribute('data-viewphoto'));
- if (!b || !b.photo) return;
- document.getElementById('lightboxTitle').textContent = `Референс · ${b.name}`;
- document.getElementById('lightboxImg').src = b.photo;
- document.getElementById('lightboxActionWrap').innerHTML = '';
- openModal('lightboxModal');
+ async function renderDashBookings(host){
+ host.innerHTML=state.bookings.length?state.bookings.map(b=>`<div class="dash-card">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.code)} · ${fmtDateRu(b.date)} ${b.time}</span>${statusBadgeHtml(b.status)}</div>
+ <div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${escHtml(b.name)} · <span class="tabular">${escHtml(b.phone)}</span></div>
+ <div style="font-size:12.5px;color:#B8A898;margin-bottom:8px;">${b.services.map(x=>escHtml(x.title)).join(', ')} · <strong style="color:#E2CCB1;">${fmtMoney(b.total)}</strong></div>
+ ${b.comment?`<div style="font-size:12px;color:#B8A898;margin-bottom:8px;">Комментарий: ${escHtml(b.comment)}</div>`:''}
+ ${b.photo?`<div style="margin-bottom:10px;"><button type="button" class="btn-glass btn-xs" data-viewphoto="${escHtml(b.id)}">Смотреть фото-референс</button></div>`:''}
+ <div style="display:flex;flex-wrap:wrap;gap:6px;">${b.status!=='completed'&&b.status!=='cancelled'?`<button type="button" class="btn-glass btn-xs" data-bact="complete" data-bid="${escHtml(b.id)}">Завершить</button>`:''}
+ ${b.status!=='cancelled'?`<button type="button" class="btn-glass btn-xs" data-bact="reschedule" data-bid="${escHtml(b.id)}">Перенести</button>`:''}
+ ${b.status!=='cancelled'?`<button type="button" class="btn-glass btn-danger btn-xs" data-bact="cancel" data-bid="${escHtml(b.id)}">Отменить</button>`:''}</div><div id="bedit_${escHtml(b.id)}" style="margin-top:10px;"></div></div>`).join(''):'<div class="dash-card" style="color:#8C7D6E;">Записей пока нет.</div>';
+ host.querySelectorAll('[data-viewphoto]').forEach(btn=>btn.onclick=()=>{const b=state.bookings.find(x=>x.id===btn.getAttribute('data-viewphoto'));if(!b||!b.photo)return;document.getElementById('lightboxTitle').textContent='Фото-референс · '+b.name;document.getElementById('lightboxImg').src=b.photo;document.getElementById('lightboxActionWrap').innerHTML='';openModal('lightboxModal');});
+ host.querySelectorAll('[data-bact]').forEach(btn=>btn.onclick=async()=>{
+ const act=btn.getAttribute('data-bact'),id=btn.getAttribute('data-bid'),b=state.bookings.find(x=>x.id===id);if(!b)return;
+ if(act==='complete'){try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'complete'},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись завершена');}catch(e){showToast(e.message||'Не удалось завершить запись');}return;}
+ const box=document.getElementById('bedit_'+id);
+ if(act==='reschedule'){
+ box.innerHTML=`<div class="form-grid" style="margin-bottom:8px;"><input type="date" id="rsDate_${id}" class="glass-input" value="${b.date}" /><input type="time" id="rsTime_${id}" class="glass-input" value="${b.time}" /></div><input type="text" id="rsNote_${id}" class="glass-input" placeholder="Комментарий клиенту" style="margin-bottom:8px;" value="${escHtml(b.note||'')}" /><button type="button" class="btn-glass btn-xs" id="rsSave_${id}">Сохранить перенос</button>`;
+ document.getElementById('rsSave_'+id).onclick=async()=>{
+ const d=document.getElementById('rsDate_'+id).value||b.date,t=document.getElementById('rsTime_'+id).value||b.time,note=document.getElementById('rsNote_'+id).value.trim(),at=new Date(d+'T'+t+':00+03:00').toISOString();
+ let slot=await sb.from('booking_slots').select('id,is_open').eq('starts_at',at).maybeSingle();if(slot.error){showToast('Не удалось проверить время');return;}
+ let slotId=slot.data&&slot.data.id;if(slot.data&&!slot.data.is_open){showToast('Слот закрыт');return;}
+ if(!slotId){const c=await sb.from('booking_slots').insert({starts_at:at,is_open:true}).select('id').single();if(c.error){showToast('Не удалось создать слот');return;}slotId=c.data.id;}
+ try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'reschedule',target_slot_id:slotId,note},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись перенесена');}catch(e){showToast(e.message||'Это время уже занято');}
  };
- });
-
- host.querySelectorAll('[data-bact]').forEach(btn => {
- btn.onclick = () => {
- const act = btn.getAttribute('data-bact');
- const id = btn.getAttribute('data-bid');
- const b = state.bookings.find(x => x.id === id);
- if (!b) return;
- if (act === 'complete') {
- b.status = 'completed';
- saveState(); renderDashboard(); showToast('Запись завершена');
- return;
+ }else if(act==='cancel'){
+ box.innerHTML=`<input type="text" id="cnNote_${id}" class="glass-input" placeholder="Причина отмены (увидит клиент)" style="margin-bottom:8px;" /><button type="button" class="btn-glass btn-danger btn-xs" id="cnSave_${id}">Подтвердить отмену</button>`;
+ document.getElementById('cnSave_'+id).onclick=async()=>{const note=document.getElementById('cnNote_'+id).value.trim();try{await callBookingApi({action:'admin_update_booking',booking_id:id,operation:'cancel',note},adminSession.access_token);await loadAdminData();renderDashboard();showToast('Запись отменена');}catch(e){showToast(e.message||'Не удалось отменить запись');}};
  }
- const box = document.getElementById('bedit_' + id);
- if (act === 'reschedule') {
- box.innerHTML = `
- <div class="form-grid" style="margin-bottom:8px;">
- <input type="date" id="rsDate_${id}" class="glass-input" value="${b.date}" />
- <input type="time" id="rsTime_${id}" class="glass-input" value="${b.time}" />
- </div>
- <input type="text" id="rsNote_${id}" class="glass-input" placeholder="Комментарий клиенту" style="margin-bottom:8px;" value="${escHtml(b.note || '')}" />
- <button type="button" class="btn-glass btn-xs" id="rsSave_${id}">Сохранить перенос</button>
- `;
- document.getElementById('rsSave_' + id).onclick = () => {
- b.date = document.getElementById('rsDate_' + id).value || b.date;
- b.time = document.getElementById('rsTime_' + id).value || b.time;
- b.note = document.getElementById('rsNote_' + id).value.trim();
- b.status = 'rescheduled';
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast('Запись перенесена');
- };
- } else if (act === 'cancel') {
- box.innerHTML = `
- <input type="text" id="cnNote_${id}" class="glass-input" placeholder="Причина отмены (увидит клиент)" style="margin-bottom:8px;" />
- <button type="button" class="btn-glass btn-danger btn-xs" id="cnSave_${id}">Подтвердить отмену</button>
- `;
- document.getElementById('cnSave_' + id).onclick = () => {
- b.note = document.getElementById('cnNote_' + id).value.trim();
- b.status = 'cancelled';
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast('Запись отменена, слот освобождён');
- };
- }
- };
  });
  }
-
- function renderDashSlots(host) {
- const today = isoDateOffset(0);
- const dates = Object.keys(state.slots).filter(d => d >= today).sort();
- const presets = ['10:00', '12:00', '14:00', '16:30', '18:30', '20:00'];
-
- host.innerHTML = `
- <div class="dash-card">
- <div class="kpi-label" style="margin-bottom:10px;">Добавить слоты вручную</div>
- <div class="form-grid" style="margin-bottom:10px;">
- <input type="date" id="newSlotDate" class="glass-input" value="${isoDateOffset(0)}" />
- <input type="time" id="newSlotTime" class="glass-input" value="15:00" />
- </div>
- <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
- ${presets.map(t => `<button type="button" class="btn-glass btn-xs" data-quicktime="${t}">+ ${t}</button>`).join('')}
- </div>
- <button type="button" class="btn-glass btn-xs" id="addSlotBtn">Добавить выбранное время</button>
- </div>
- ${dates.map(d => `
- <div class="dash-card">
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:8px;">${fmtDateRu(d)} (${d})</div>
- <div style="display:flex; flex-wrap:wrap; gap:6px;">
- ${(state.slots[d] || []).sort().map(t => `
- <span class="srv-chip tabular">
- <span>${t}</span>
- <button type="button" data-delslot="${d}|${t}">&times;</button>
- </span>
- `).join('')}
- </div>
- </div>
- `).join('')}
- `;
-
- const addOne = (d, t) => {
- if (!d || !t) return;
- if (!state.slots[d]) state.slots[d] = [];
- if (!state.slots[d].includes(t)) {
- state.slots[d].push(t);
- state.slots[d].sort();
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- showToast(`Слот ${t} добавлен`);
+ async function renderDashSlots(host){
+ const dates=Object.keys(state.slots).filter(d=>d>=isoDateOffset(0)).sort(),presets=['10:00','12:00','14:00','16:30','18:30','20:00'];
+ host.innerHTML=`<div class="dash-card"><div class="kpi-label" style="margin-bottom:10px;">Добавить слоты вручную</div><div class="form-grid" style="margin-bottom:10px;"><input type="date" id="newSlotDate" class="glass-input" value="${isoDateOffset(0)}" /><input type="time" id="newSlotTime" class="glass-input" value="15:00" /></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${presets.map(t=>`<button type="button" class="btn-glass btn-xs" data-quicktime="${t}">+ ${t}</button>`).join('')}</div><button type="button" class="btn-glass btn-xs" id="addSlotBtn">Добавить выбранное время</button></div>${dates.map(d=>`<div class="dash-card"><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:8px;">${fmtDateRu(d)} (${d})</div><div style="display:flex;flex-wrap:wrap;gap:6px;">${(state.slots[d]||[]).slice().sort().map(t=>`<span class="srv-chip tabular"><span>${t}</span><button type="button" data-delslot="${d}|${t}">&times;</button></span>`).join('')}</div></div>`).join('')}`;
+ const add=async(d,t)=>{if(!d||!t)return;const at=new Date(d+'T'+t+':00+03:00').toISOString(),r=await sb.from('booking_slots').insert({starts_at:at,is_open:true}).select('id').single();if(r.error){showToast(/duplicate|unique/i.test(r.error.message)?'Такой слот уже есть':'Не удалось добавить слот');return;}if(!state.slots[d])state.slots[d]=[];if(!state.slots[d].includes(t))state.slots[d].push(t);serverSlotIds[d+'|'+t]=r.data.id;state.slots[d].sort();renderNearestSlot();renderDateScroll();renderDashboard();showToast('Слот добавлен');};
+ document.getElementById('addSlotBtn').onclick=()=>add(document.getElementById('newSlotDate').value,document.getElementById('newSlotTime').value);
+ host.querySelectorAll('[data-quicktime]').forEach(b=>b.onclick=()=>add(document.getElementById('newSlotDate').value,b.getAttribute('data-quicktime')));
+ host.querySelectorAll('[data-delslot]').forEach(b=>b.onclick=async()=>{const[d,t]=b.getAttribute('data-delslot').split('|'),id=serverSlotIds[d+'|'+t];if(!id)return;const r=await sb.from('booking_slots').update({is_open:false}).eq('id',id);if(r.error){showToast('Не удалось закрыть слот');return;}state.slots[d]=(state.slots[d]||[]).filter(x=>x!==t);delete serverSlotIds[d+'|'+t];if(!state.slots[d].length)delete state.slots[d];renderNearestSlot();renderDateScroll();renderDashboard();});
  }
- };
-
- document.getElementById('addSlotBtn').onclick = () => {
- addOne(document.getElementById('newSlotDate').value, document.getElementById('newSlotTime').value);
- };
- host.querySelectorAll('[data-quicktime]').forEach(btn => {
- btn.onclick = () => addOne(document.getElementById('newSlotDate').value, btn.getAttribute('data-quicktime'));
- });
- host.querySelectorAll('[data-delslot]').forEach(btn => {
- btn.onclick = () => {
- const [d, t] = btn.getAttribute('data-delslot').split('|');
- state.slots[d] = (state.slots[d] || []).filter(x => x !== t);
- if (!state.slots[d].length) delete state.slots[d];
- saveState(); renderNearestSlot(); renderDateScroll(); renderDashboard();
- };
- });
+ async function renderDashServices(host){
+ host.innerHTML=`<div class="dash-card"><div class="kpi-label" style="margin-bottom:10px;">Новая услуга</div><div class="form-grid" style="margin-bottom:8px;"><input type="text" id="nsTitle" class="glass-input" placeholder="Название услуги" /><input type="text" id="nsCat" class="glass-input" placeholder="Категория (Маникюр)" /><input type="number" id="nsPrice" class="glass-input" placeholder="Цена (₽)" /><input type="number" id="nsDur" class="glass-input" placeholder="Длительность (мин)" /></div><button type="button" class="btn-glass btn-xs" id="addSrvBtn">Добавить услугу</button></div>${state.services.map((x,i)=>`<div class="dash-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><div style="font-size:14px;color:#F4EDE4;">${escHtml(x.title)}</div><div style="font-size:12px;color:#B8A898;">${escHtml(x.cat)} · ${x.duration} мин · ${fmtMoney(x.price)}</div></div><button type="button" class="btn-glass btn-danger btn-xs" data-delsrv="${i}">Отключить</button></div></div>`).join('')}`;
+ document.getElementById('addSrvBtn').onclick=async()=>{const title=document.getElementById('nsTitle').value.trim(),price=Number(document.getElementById('nsPrice').value),duration=Number(document.getElementById('nsDur').value)||60,cat=document.getElementById('nsCat').value.trim()||'Услуга';if(!title||!price||price<0||duration<5||duration>600){showToast('Проверьте данные услуги');return;}const x={id:'s_'+crypto.randomUUID(),title,cat,price,duration},r=await sb.from('studio_services').insert({id:x.id,title,category:cat,price_rub:price,duration_minutes:duration,is_active:true,sort_order:state.services.length+1});if(r.error){showToast('Не удалось добавить услугу');return;}state.services.push(x);renderServices();renderBookingChips();renderDashboard();showToast('Услуга добавлена');};
+ host.querySelectorAll('[data-delsrv]').forEach(b=>b.onclick=async()=>{const x=state.services[Number(b.getAttribute('data-delsrv'))];if(!x)return;const r=await sb.from('studio_services').update({is_active:false}).eq('id',x.id);if(r.error){showToast('Не удалось отключить услугу');return;}state.services.splice(Number(b.getAttribute('data-delsrv')),1);renderServices();renderBookingChips();renderDashboard();});
  }
-
- function renderDashServices(host) {
- host.innerHTML = `
- <div class="dash-card">
- <div class="kpi-label" style="margin-bottom:10px;">Новая услуга</div>
- <div class="form-grid" style="margin-bottom:8px;">
- <input type="text" id="nsTitle" class="glass-input" placeholder="Название услуги" />
- <input type="text" id="nsCat" class="glass-input" placeholder="Категория (Маникюр)" />
- <input type="number" id="nsPrice" class="glass-input" placeholder="Цена (₽)" />
- <input type="number" id="nsDur" class="glass-input" placeholder="Длительность (мин)" />
- </div>
- <button type="button" class="btn-glass btn-xs" id="addSrvBtn">Добавить услугу</button>
- </div>
- ${state.services.map((s, idx) => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
- <div>
- <div style="font-size:14px; color:#F4EDE4;">${escHtml(s.title)}</div>
- <div style="font-size:12px; color:#B8A898;">${escHtml(s.cat)} · ${s.duration} мин · ${fmtMoney(s.price)}</div>
- </div>
- <button type="button" class="btn-glass btn-danger btn-xs" data-delsrv="${idx}">Удалить</button>
- </div>
- </div>
- `).join('')}
- `;
-
- document.getElementById('addSrvBtn').onclick = () => {
- const title = document.getElementById('nsTitle').value.trim();
- const price = Number(document.getElementById('nsPrice').value);
- if (!title || !price) return;
- state.services.push({
- id: 's_' + Date.now(),
- title,
- cat: document.getElementById('nsCat').value.trim() || 'Услуга',
- price,
- duration: Number(document.getElementById('nsDur').value) || 60
- });
- saveState(); renderServices(); renderBookingChips(); renderDashboard();
- showToast('Услуга добавлена');
- };
-
- host.querySelectorAll('[data-delsrv]').forEach(btn => {
- btn.onclick = () => {
- state.services.splice(Number(btn.getAttribute('data-delsrv')), 1);
- saveState(); renderServices(); renderBookingChips(); renderDashboard();
- };
- });
- }
-
  function exportStandaloneHtml() {
  try {
  const clone = document.documentElement.cloneNode(true);
@@ -3932,7 +3855,12 @@
  const toast = clone.querySelector('#toastEl');
  if (toast) toast.classList.remove('show');
 
- const safeJson = JSON.stringify(state).replace(/<\/script/gi, '<\\/script');
+ const exportState = Object.assign({}, state, { bookings: [], tgLogs: [], clientCodes: [] });
+ exportState.brand = Object.assign({}, state.brand || {});
+ delete exportState.brand.pin;
+ delete exportState.brand.tgToken;
+ delete exportState.brand.tgChatId;
+ const safeJson = JSON.stringify(exportState).replace(/<\/script/gi, '<\\/script');
  let dataScript = clone.querySelector('#embeddedAtelierData');
  if (!dataScript) {
  dataScript = document.createElement('script');
@@ -4100,7 +4028,7 @@
  <div class="field"><label>Адрес</label><input id="setAddress" class="glass-input" value="${escHtml(b.address)}" /></div>
  <div class="field"><label>Часы работы</label><input id="setHours" class="glass-input" value="${escHtml(b.hours)}" /></div>
  <div class="field"><label>Телефон</label><input id="setPhone" class="glass-input" value="${escHtml(b.phone)}" /></div>
- <div class="field"><label>PIN-код (4 цифры)</label><input id="setPin" class="glass-input" maxlength="4" value="${escHtml(b.pin)}" /></div>
+
  </div>
  <div class="kpi-label" style="margin:14px 0 10px;">Реквизиты оператора ПДн (152-ФЗ)</div>
  <div class="form-grid" style="margin-bottom:10px;">
@@ -4108,15 +4036,10 @@
  <div class="field"><label>ИНН</label><input id="setOpInn" class="glass-input" value="${escHtml(b.operatorInn)}" /></div>
  <div class="field"><label>Email</label><input id="setOpEmail" class="glass-input" value="${escHtml(b.operatorEmail)}" /></div>
  </div>
- <div class="kpi-label" style="margin:14px 0 10px;">Telegram Bot API</div>
- <div class="form-grid" style="margin-bottom:12px;">
- <div class="field"><label>Bot Token</label><input id="setTgToken" class="glass-input" value="${escHtml(b.tgToken)}" placeholder="123456:ABC..." /></div>
- <div class="field"><label>Chat ID</label><input id="setTgChat" class="glass-input" value="${escHtml(b.tgChatId)}" placeholder="123456789" /></div>
- </div>
+
  <div style="display:flex; flex-wrap:wrap; gap:8px;">
  <button type="button" class="btn-glass btn-xs" id="saveSetBtn">Сохранить</button>
  <button type="button" class="btn-glass btn-xs" id="testTgBtn">Тест Telegram</button>
- <button type="button" class="btn-glass btn-danger btn-xs" id="resetDemoBtn">Сбросить демо</button>
  </div>
  </div>
  <div class="dash-card">
@@ -4136,13 +4059,9 @@
  b.address = document.getElementById('setAddress').value.trim();
  b.hours = document.getElementById('setHours').value.trim();
  b.phone = document.getElementById('setPhone').value.trim();
- const p = document.getElementById('setPin').value.replace(/\D/g, '').slice(0, 4);
- if (p.length === 4) b.pin = p;
  b.operatorName = document.getElementById('setOpName').value.trim();
  b.operatorInn = document.getElementById('setOpInn').value.trim();
  b.operatorEmail = document.getElementById('setOpEmail').value.trim();
- b.tgToken = document.getElementById('setTgToken').value.trim();
- b.tgChatId = document.getElementById('setTgChat').value.trim();
  saveState(); applyBrand(); showToast('Настройки сохранены');
  };
 
@@ -4155,11 +4074,6 @@
  renderDashboard(); showToast('Тестовое уведомление отправлено');
  };
 
- document.getElementById('resetDemoBtn').onclick = () => {
- state = buildDefaultState();
- saveState(); applyBrand(); applyMedia(); renderNearestSlot(); renderPortfolio(); renderServices(); renderBookingChips(); renderDateScroll(); renderDashboard();
- showToast('Демо-данные восстановлены');
- };
  }
 
  /* ----------------------------------------------------------------------
@@ -4183,7 +4097,7 @@
  els.forEach(el => io.observe(el));
  }
 
- function initInteractions() {
+ async function initInteractions() {
  const navShell = document.getElementById('navShell');
  let lastScrollY = window.scrollY || 0;
  window.addEventListener('scroll', () => {
@@ -4221,6 +4135,7 @@
  document.getElementById('statusSearchBtn').onclick = () => {
  renderStatusSearch(document.getElementById('statusSearchInput').value);
  };
+ document.getElementById('statusPhoneInput').addEventListener('keydown', e => { if (e.key === 'Enter') renderStatusSearch(document.getElementById('statusSearchInput').value); });
 
  document.getElementById('clientName').addEventListener('input', validateForm);
  document.getElementById('consent152').addEventListener('change', validateForm);
@@ -4244,11 +4159,10 @@
  renderDateScroll(); validateForm();
  };
 
- document.getElementById('openMasterBtn').onclick = () => {
- pinBuffer = '';
- renderPinDots();
+ document.getElementById('openMasterBtn').onclick = async () => {
  document.getElementById('pinError').textContent = '';
- openModal('pinModal');
+ if(adminSession){try{await loadAdminData();renderDashboard();openModal('masterModal');}catch(e){adminSession=null;openModal('pinModal');}}
+ else openModal('pinModal');
  };
 
  document.querySelectorAll('.dash-tab').forEach(t => {
@@ -4265,6 +4179,8 @@
  }
 
  function initApp() {
+ // Immediately scrub legacy local copies of customer data and old client-side secrets.
+ saveState();
  applyBrand();
  applyMedia();
  renderNearestSlot();
@@ -4272,6 +4188,8 @@
  renderServices();
  renderBookingChips();
  renderDateScroll();
+ if(sb) sb.auth.getSession().then(({data}) => { adminSession = data.session || null; });
+ syncPublicCatalogueAndSlots();
  setupPhoneMask();
  setupPhotoUpload();
  setupPinPad();
