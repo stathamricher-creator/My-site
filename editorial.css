@@ -481,7 +481,7 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
 .studio-desk-heading { display: grid; gap: 4px; }
 .studio-desk-title { font: 600 clamp(37px, 5vw, 62px)/.88 var(--font-serif); letter-spacing: -.05em; overflow-wrap: anywhere; }
 .studio-desk-heading p, .studio-desk-main .dash-card p { color: var(--desk-muted); font-size: 13px; overflow-wrap: anywhere; }
-.studio-desk-heading p { text-transform: capitalize; }
+.studio-desk-heading p::first-letter { text-transform: uppercase; }
 .studio-desk-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .studio-desk-metric {
   display: grid;
@@ -510,7 +510,7 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
 .studio-desk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .studio-desk-row strong { overflow-wrap: anywhere; }
 .studio-desk-row .btn-glass { flex: 0 0 auto; }
-.studio-desk-day { margin: 12px 0 1px; color: var(--desk-accent); font-size: 13px; font-weight: 600; text-transform: capitalize; }
+.studio-desk-day { margin: 12px 0 1px; color: var(--desk-accent); font-size: 13px; font-weight: 600; }
 .studio-desk-empty { border: 1px dashed var(--desk-line); border-radius: 12px; padding: 22px 15px; color: var(--desk-muted); }
 .studio-desk .btn-glass { min-height: 37px; border-radius: 7px; }
 .studio-desk .glass-input { height: 45px; min-width: 0; padding-inline: 12px; background: #1b1715; }
@@ -554,7 +554,8 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
   .studio-desk-metrics { gap: 5px; }
   .studio-desk-metric { min-height: 82px; padding: 9px 7px; }
   #masterModal .studio-desk .dash-card { padding: 11px; }
-  .studio-desk-booking-summary { grid-template-columns: minmax(0, 44px) minmax(0, 1fr); gap: 4px 8px; }
+  .studio-desk-booking-summary { grid-template-columns: minmax(0, 59px) minmax(0, 1fr); gap: 4px 9px; }
+  .studio-desk-booking-time { font-size: 23px; white-space: nowrap; }
   .studio-desk-booking-summary .studio-desk-badge { grid-column: 2; justify-self: start; }
   .studio-desk-inline-form { grid-template-columns: minmax(0, 1fr); }
 }
