@@ -2666,11 +2666,11 @@
  <button type="button" class="modal-close" data-close="statusModal">&times;</button>
  </div>
  <div style="display:flex; gap:8px; margin-bottom:14px;">
- <input type="text" id="statusSearchInput" class="glass-input" placeholder="Код (AN-4108) или телефон" />
+ <input type="text" id="statusSearchInput" class="glass-input" aria-label="Код записи" placeholder="Код записи" />
  <button type="button" class="btn-glass" id="statusSearchBtn" style="flex-shrink:0;">Найти</button>
  </div>
- <div id="statusQuickWrap" style="margin-bottom:14px;"></div>
- <div id="statusResultWrap"></div>
+ <input type="tel" id="statusPhoneInput" class="glass-input" aria-label="Телефон из записи" placeholder="Телефон из записи" style="margin-bottom:14px;" />
+ <div id="statusResultWrap" aria-live="polite"></div>
  </div>
  </div>
 
@@ -2980,8 +2980,8 @@
 
  function fmtDateRu(iso) {
  if (!iso) return '—';
- if (iso === isoDateOffset(0)) return 'Сегодня';
- if (iso === isoDateOffset(1)) return 'Завтра';
+ if (iso === studioDateTime(new Date()).date) return 'Сегодня';
+ if (iso === studioDateTime(new Date(Date.now() + 86400000)).date) return 'Завтра';
  const p = iso.split('-');
  if (p.length !== 3) return iso;
  const m = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -3093,15 +3093,101 @@
  let state = loadState();
  function saveState() { SafeStore.set(STORE_KEY, JSON.stringify(state)); }
 
- const draft = { selectedIds: ['s1'], date: '', time: '', photo: '' };
+ state.services = [];
+ state.slots = {};
+ const draft = { selectedIds: [], date: '', time: '', photo: '' };
  const detectedLocalMedia = {};
+ const bookingApiUrl = 'https://ppxaoszecieofyqiabyv.supabase.co/functions/v1/booking-api';
+ const bookingApiKey = "sb_publishable_uSxL2s6ssxaoCk7qFW9VZg_Qpi6ltQB";
+ const studioClock = new Intl.DateTimeFormat('en-CA', {
+   timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+ });
+ function studioDateTime(iso) {
+   const parts = Object.fromEntries(studioClock.formatToParts(new Date(iso)).map(p => [p.type, p.value]));
+   return {date: parts.year + '-' + parts.month + '-' + parts.day, time: parts.hour + ':' + parts.minute};
+ }
+ async function bookingRequest(action, data = {}, signal) {
+   const response = await fetch(bookingApiUrl, {
+     method: 'POST',
+     headers: {'Content-Type': 'application/json', apikey: bookingApiKey},
+     body: JSON.stringify({action, ...data}), signal
+   });
+   const result = await response.json();
+   if (!response.ok) {
+     const error = new Error(result.error || 'Сервис записи временно недоступен');
+     error.status = response.status;
+     throw error;
+   }
+   return result;
+ }
+ let slotIds = new Map();
+ let slotRequest;
+ let bookingPending = false;
+ let statusRequest;
+ let slotMessage = '';
+ async function refreshSlots() {
+   slotRequest?.abort();
+   const request = new AbortController();
+   slotRequest = request;
+   slotIds = new Map();
+   state.slots = {};
+   draft.time = '';
+   slotMessage = draft.selectedIds.length ? 'Загружаем свободное время…' : 'Выберите услуги';
+   renderDateScroll();
+   renderNearestSlot();
+   validateForm();
+   if (!draft.selectedIds.length) return;
+   try {
+     const from = new Date();
+     const to = new Date(from.getTime() + 62 * 86400000);
+     const {slots} = await bookingRequest('slots', {
+       from: from.toISOString(), to: to.toISOString(), service_ids: draft.selectedIds
+     }, request.signal);
+     if (request.signal.aborted) return;
+     for (const slot of slots) {
+       const {date, time} = studioDateTime(slot.starts_at);
+       slotIds.set(date + ' ' + time, slot.id);
+       (state.slots[date] ??= []).push(time);
+     }
+     slotMessage = '';
+   } catch (error) {
+     if (request.signal.aborted) return;
+     slotMessage = 'Не удалось загрузить свободное время.';
+   }
+   renderDateScroll();
+   renderNearestSlot();
+   validateForm();
+ }
+ async function loadBookingServices() {
+   const registry = document.getElementById('serviceRegistry');
+   registry.textContent = 'Загружаем услуги…';
+   try {
+     const {services} = await bookingRequest('services');
+     state.services = services.map(s => ({
+       id: s.id, title: s.title, cat: s.category,
+       duration: Number(s.duration_minutes), price: Number(s.price_rub)
+     }));
+     draft.selectedIds = state.services.length ? [state.services[0].id] : [];
+     renderServices();
+     renderBookingChips();
+     await refreshSlots();
+   } catch {
+     registry.replaceChildren(retryButton('Не удалось загрузить услуги. Повторить', loadBookingServices));
+   }
+ }
+ function retryButton(label, retry) {
+   const button = document.createElement('button');
+   button.type = 'button';
+   button.className = 'btn-glass btn-xs';
+   button.textContent = label;
+   button.onclick = retry;
+   return button;
+ }
+ 
 
  function getFreeSlots(dateIso) {
- const all = (state.slots[dateIso] || []).slice().sort();
- const busy = new Set(
- state.bookings.filter(b => b.date === dateIso && b.status !== 'cancelled').map(b => b.time)
- );
- return all.filter(t => !busy.has(t));
+   return (state.slots[dateIso] || []).slice().sort();
  }
 
  /* Silently detect local 01..07 photos if placed in same directory */
@@ -3144,7 +3230,7 @@
  }
 
  function renderNearestSlot() {
- const today = isoDateOffset(0);
+ const today = studioDateTime(new Date()).date;
  const dates = Object.keys(state.slots).filter(d => d >= today).sort();
  let found = null;
  for (let i = 0; i < dates.length; i++) {
@@ -3162,7 +3248,7 @@
  subEl.textContent = 'Свободное окно';
  dotEl.classList.remove('empty');
  } else {
- valEl.textContent = 'Нет свободных окон';
+ valEl.textContent = slotMessage || 'Нет свободных окон';
  subEl.textContent = 'Свяжитесь с мастером';
  dotEl.classList.add('empty');
  }
@@ -3258,10 +3344,11 @@
  const id = row.getAttribute('data-sid');
  const i = draft.selectedIds.indexOf(id);
  if (i >= 0) draft.selectedIds.splice(i, 1);
- else draft.selectedIds.push(id);
+ else if (draft.selectedIds.length < 12) draft.selectedIds.push(id);
+ else { showToast('Можно выбрать до 12 услуг'); return; }
  renderServices();
  renderBookingChips();
- validateForm();
+ void refreshSlots();
  };
  });
 
@@ -3290,7 +3377,7 @@
  draft.selectedIds = draft.selectedIds.filter(x => x !== btn.getAttribute('data-rmsrv'));
  renderServices();
  renderBookingChips();
- validateForm();
+ void refreshSlots();
  };
  });
 
@@ -3301,12 +3388,15 @@
  }
 
  function renderDateScroll() {
- const today = isoDateOffset(0);
+ const today = studioDateTime(new Date()).date;
  const dates = Object.keys(state.slots).filter(d => d >= today).sort().slice(0, 14);
  const scroll = document.getElementById('dateScroll');
 
  if (!dates.length) {
- scroll.innerHTML = '<div style="font-size:13px; color:#B8A898;">Свободных дат пока нет.</div>';
+ scroll.textContent = slotMessage || 'Свободных дат пока нет.';
+ if (slotMessage === 'Не удалось загрузить свободное время.') {
+   scroll.append(' ', retryButton('Повторить', refreshSlots));
+ }
  document.getElementById('timeSlotsWrap').innerHTML = '';
  return;
  }
@@ -3366,8 +3456,9 @@
  const consent = document.getElementById('consent152').checked;
 
  let msg = '';
- if (!sel.length) msg = 'Выберите хотя бы одну услугу';
- else if (!draft.date || !draft.time) msg = 'Выберите дату и время';
+ if (bookingPending) msg = 'Отправляем запись…';
+ else if (!sel.length) msg = 'Выберите хотя бы одну услугу';
+ else if (!slotIds.has(draft.date + ' ' + draft.time)) msg = 'Выберите дату и время';
  else if (name.length < 2) msg = 'Укажите ваше имя';
  else if (digits.length < 11) msg = 'Введите корректный номер телефона';
  else if (!consent) msg = 'Подтвердите согласие по 152-ФЗ РФ';
@@ -3424,7 +3515,15 @@
  const img = document.getElementById('photoPreviewImg');
 
  const handleFile = file => {
+ if (!file.type.startsWith('image/') || file.size > 12 * 1024 * 1024) {
+   showToast('Выберите изображение размером до 12 МБ');
+   return;
+ }
  compressImage(file, 720, 0.76, dataUrl => {
+ if (!/^data:image\/jpeg;base64,/.test(dataUrl)) {
+   showToast('Не удалось подготовить фото');
+   return;
+ }
  draft.photo = dataUrl;
  img.src = dataUrl;
  drop.style.display = 'none';
@@ -3493,53 +3592,42 @@
  saveState();
  }
 
- function submitBooking() {
- const sel = getSelectedServices();
- if (!sel.length || !draft.date || !draft.time) return;
-
- const code = 'AN-' + Math.floor(1000 + Math.random() * 9000);
- const total = sel.reduce((a, s) => a + Number(s.price), 0);
- const duration = sel.reduce((a, s) => a + Number(s.duration), 0);
-
- const booking = {
- id: 'b_' + Date.now(),
- code,
- date: draft.date,
- time: draft.time,
- services: sel.map(s => ({ id: s.id, title: s.title, price: s.price, duration: s.duration })),
- total,
- duration,
- name: document.getElementById('clientName').value.trim(),
- phone: document.getElementById('clientPhone').value.trim(),
- messenger: document.getElementById('clientMessenger').value.trim(),
- comment: document.getElementById('clientComment').value.trim(),
- photo: draft.photo,
- status: 'confirmed',
- note: ''
- };
-
- state.bookings.unshift(booking);
- if (!Array.isArray(state.clientCodes)) state.clientCodes = [];
- state.clientCodes.unshift(code);
- if (state.clientCodes.length > 5) state.clientCodes.length = 5;
- saveState();
- sendTelegramNotification(booking);
-
- document.getElementById('passCode').textContent = code;
- document.getElementById('passDetails').innerHTML = `
- <div><strong style="color:#F4EDE4;">Дата и время:</strong> ${fmtDateRu(booking.date)} (${booking.date}) · ${booking.time}</div>
- <div><strong style="color:#F4EDE4;">Услуги:</strong> ${booking.services.map(s => escHtml(s.title)).join(', ')}</div>
- <div><strong style="color:#F4EDE4;">Итого:</strong> ${fmtMoney(booking.total)} (${booking.duration} мин)</div>
- <div><strong style="color:#F4EDE4;">Клиент:</strong> ${escHtml(booking.name)} · ${escHtml(booking.phone)}</div>
- ${booking.photo ? `<div style="margin-top:10px;"><img src="${booking.photo}" alt="Референс" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid rgba(235,216,194,0.28);" /></div>` : ''}
- `;
-
- document.getElementById('bookingFormWrap').style.display = 'none';
- document.getElementById('passView').classList.add('visible');
-
- renderNearestSlot();
- renderDateScroll();
- showToast('Запись подтверждена');
+ async function submitBooking() {
+   validateForm();
+   if (document.getElementById('submitBookingBtn').disabled) return;
+   const field = id => document.getElementById(id).value.trim();
+   const payload = {
+     slot_id: slotIds.get(draft.date + ' ' + draft.time),
+     service_ids: [...draft.selectedIds],
+     client_name: field('clientName'),
+     client_phone: field('clientPhone'),
+     client_messenger: field('clientMessenger'),
+     client_comment: field('clientComment'),
+     photo_data_url: draft.photo
+   };
+   bookingPending = true;
+   validateForm();
+   try {
+     const {booking} = await bookingRequest('create', payload);
+     if (!booking?.booking_code) throw new Error('Сервер не подтвердил запись.');
+     const {date, time} = studioDateTime(booking.starts_at);
+     document.getElementById('passCode').textContent = booking.booking_code;
+     document.getElementById('passDetails').innerHTML = `
+       <div><strong>Дата и время:</strong> ${fmtDateRu(date)} · ${time}</div>
+       <div><strong>Услуги:</strong> ${booking.service_snapshot.map(s => escHtml(s.title)).join(', ')}</div>
+       <div><strong>Итого:</strong> ${fmtMoney(booking.total_price_rub)} (${Number(booking.duration_minutes)} мин)</div>
+     `;
+     document.getElementById('bookingFormWrap').style.display = 'none';
+     document.getElementById('passView').classList.add('visible');
+     void refreshSlots();
+     showToast('Запись подтверждена');
+   } catch (error) {
+     if (error.status === 409) await refreshSlots();
+     showToast(error.status ? error.message : 'Не удалось получить подтверждение. Свяжитесь с мастером, прежде чем отправлять заявку снова.');
+   } finally {
+     bookingPending = false;
+     validateForm();
+   }
  }
 
  /* ----------------------------------------------------------------------
@@ -3553,55 +3641,41 @@
  return '';
  }
 
- function renderStatusSearch(qRaw) {
- const q = String(qRaw || '').trim().toLowerCase();
- const wrap = document.getElementById('statusResultWrap');
- if (!q) {
- wrap.innerHTML = '<div style="font-size:13px; color:#8C7D6E;">Введите код записи или номер телефона.</div>';
- return;
+ async function renderStatusSearch(code) {
+   statusRequest?.abort();
+   const request = new AbortController();
+   statusRequest = request;
+   const wrap = document.getElementById('statusResultWrap');
+   let phone = document.getElementById('statusPhoneInput').value.replace(/\D/g, '');
+   if (phone.length === 11 && phone.startsWith('8')) phone = '7' + phone.slice(1);
+   if (phone.length === 10) phone = '7' + phone;
+   if (!/^AN-[A-Z0-9]{4,12}$/i.test(code.trim()) || phone.length < 11 || phone.length > 15) {
+     wrap.textContent = 'Введите код записи и номер телефона.';
+     return;
+   }
+   wrap.textContent = 'Проверяем статус…';
+   try {
+     const {booking} = await bookingRequest('status', {booking_code: code.trim(), phone}, request.signal);
+     if (request.signal.aborted) return;
+     if (!booking) { wrap.textContent = 'Запись не найдена.'; return; }
+     const {date, time} = studioDateTime(booking.starts_at);
+     wrap.innerHTML = `<div class="dash-card">
+       <div>${escHtml(booking.booking_code)} ${statusBadgeHtml(booking.status)}</div>
+       <div>${fmtDateRu(date)} · ${time}</div>
+       <div>${booking.service_snapshot.map(s => escHtml(s.title)).join(', ')} · ${fmtMoney(booking.total_price_rub)}</div>
+       ${booking.master_note ? '<p>Комментарий мастера: ' + escHtml(booking.master_note) + '</p>' : ''}
+     </div>`;
+   } catch (error) {
+     if (!request.signal.aborted) wrap.textContent = error.status === 429
+       ? error.message : 'Не удалось проверить статус. Попробуйте позже.';
+   }
  }
- const digits = q.replace(/\D/g, '');
- const found = state.bookings.filter(b =>
- b.code.toLowerCase() === q || (digits.length >= 6 && b.phone.replace(/\D/g, '').includes(digits))
- );
- if (!found.length) {
- wrap.innerHTML = '<div style="font-size:13px; color:#B8A898;">Запись не найдена.</div>';
- return;
- }
- wrap.innerHTML = found.map(b => `
- <div class="dash-card">
- <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
- <span class="serif tabular" style="font-size:22px; color:#E2CCB1;">${escHtml(b.code)}</span>
- ${statusBadgeHtml(b.status)}
- </div>
- <div style="font-size:13.5px; color:#F4EDE4; margin-bottom:4px;">${fmtDateRu(b.date)} (${b.date}) · ${b.time}</div>
- <div style="font-size:12.5px; color:#B8A898;">${b.services.map(s => escHtml(s.title)).join(', ')} · ${fmtMoney(b.total)}</div>
- ${b.note ? `<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(201,174,140,0.10); font-size:12px; color:#F4EDE4;">Комментарий мастера: ${escHtml(b.note)}</div>` : ''}
- </div>
- `).join('');
- }
-
  function openStatusModal(prefill) {
- const quick = document.getElementById('statusQuickWrap');
- const codes = Array.isArray(state.clientCodes) ? state.clientCodes : [];
- quick.innerHTML = codes.length
- ? `<div style="display:flex; flex-wrap:wrap; gap:6px;">${codes.map(c => `<button type="button" class="btn-glass btn-xs" data-qcode="${escHtml(c)}">${escHtml(c)}</button>`).join('')}</div>`
- : '';
- quick.querySelectorAll('[data-qcode]').forEach(btn => {
- btn.onclick = () => {
- const c = btn.getAttribute('data-qcode');
- document.getElementById('statusSearchInput').value = c;
- renderStatusSearch(c);
- };
- });
- if (prefill) {
- document.getElementById('statusSearchInput').value = prefill;
- renderStatusSearch(prefill);
- } else if (codes.length) {
- document.getElementById('statusSearchInput').value = codes[0];
- renderStatusSearch(codes[0]);
- }
- openModal('statusModal');
+   statusRequest?.abort();
+   document.getElementById('statusSearchInput').value = prefill || '';
+   document.getElementById('statusPhoneInput').value = '';
+   document.getElementById('statusResultWrap').textContent = '';
+   openModal('statusModal');
  }
 
  function openLegalModal(type) {
@@ -3696,7 +3770,7 @@
  const revenue = valid.reduce((a, b) => a + Number(b.total || 0), 0);
  const avg = valid.length ? Math.round(revenue / valid.length) : 0;
  const confirmedCount = state.bookings.filter(b => b.status === 'confirmed' || b.status === 'rescheduled').length;
- const today = isoDateOffset(0);
+ const today = studioDateTime(new Date()).date;
  const freeSlots = Object.keys(state.slots).filter(d => d >= today).reduce((a, d) => a + getFreeSlots(d).length, 0);
 
  const byDate = {};
@@ -3818,7 +3892,7 @@
  }
 
  function renderDashSlots(host) {
- const today = isoDateOffset(0);
+ const today = studioDateTime(new Date()).date;
  const dates = Object.keys(state.slots).filter(d => d >= today).sort();
  const presets = ['10:00', '12:00', '14:00', '16:30', '18:30', '20:00'];
 
@@ -4241,7 +4315,7 @@
  document.getElementById('photoPreview').classList.remove('visible');
  document.getElementById('photoDropzone').style.display = 'block';
  document.getElementById('clientComment').value = '';
- renderDateScroll(); validateForm();
+ void refreshSlots();
  };
 
  document.getElementById('openMasterBtn').onclick = () => {
@@ -4269,9 +4343,9 @@
  applyMedia();
  renderNearestSlot();
  renderPortfolio();
- renderServices();
  renderBookingChips();
  renderDateScroll();
+ void loadBookingServices();
  setupPhoneMask();
  setupPhotoUpload();
  setupPinPad();
