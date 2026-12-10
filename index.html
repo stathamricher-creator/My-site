@@ -2233,6 +2233,31 @@
 @media(prefers-reduced-motion:reduce){.hero *,.nav-capsule{animation:none!important}.hero-h1 .ln>span{transform:none}}
 </style>
  <link rel="stylesheet" href="./editorial.css">
+ <script>
+ (() => {
+   if (!document.fonts || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+
+   // Keep the first render prompt on slow connections and avoid a font swap mid-entrance.
+   const root = document.documentElement;
+   root.classList.add('hero-type-pending');
+   function reveal(loaded) {
+     if (!root.classList.contains('hero-type-pending')) return;
+     root.classList.remove('hero-type-pending');
+     root.classList.add(loaded ? 'hero-type-ready' : 'hero-type-fallback');
+   }
+   const deadline = setTimeout(() => reveal(false), 220);
+   Promise.all([
+     document.fonts.load('500 64px "Cormorant Garamond"', 'Маникюр'),
+     document.fonts.load('italic 500 64px "Cormorant Garamond"', 'без спешки.')
+   ]).then(fonts => {
+     clearTimeout(deadline);
+     reveal(fonts.every(matches => matches.length > 0));
+   }, () => {
+     clearTimeout(deadline);
+     reveal(false);
+   });
+ })();
+ </script>
 </head>
 <body>
  <svg class="ui-icon-sprite" width="0" height="0" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
