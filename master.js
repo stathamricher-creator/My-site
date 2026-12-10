@@ -62,6 +62,7 @@ async function run(button, handler) {
 }
 
 async function reset() {
+  bookingsFilter = 0;
   generation++;
   working = false;
   clearTimeout(expiryTimer);
@@ -186,74 +187,160 @@ function actionButton(label, handler) {
   return button;
 }
 
-async function loadDashboard(authClient, current) {
+const studioDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Moscow', dateStyle: 'short'});
+const studioHeading = new Intl.DateTimeFormat('ru-RU', {timeZone: 'Europe/Moscow', weekday: 'long', month: 'long', day: 'numeric'});
+const deskSections = {bookings: 'Записи', schedule: 'Расписание', clients: 'Клиенты CRM', services: 'Услуги'};
+let bookingsFilter = 0;
+
+function studioDesk(authClient, view, title, caption) {
+  const panel = el('div', '', 'studio-desk');
+  const sidebar = el('aside', '', 'studio-desk-sidebar');
+  const nav = el('nav', '', 'studio-desk-nav');
+  nav.setAttribute('aria-label', 'Разделы кабинета');
+  for (const [key, label] of Object.entries(deskSections)) {
+    const button = actionButton(label, active => key === 'clients'
+      ? loadCrmList(authClient, active)
+      : loadDashboard(authClient, active, key));
+    button.className = 'studio-desk-nav-button';
+    if (key === view) button.setAttribute('aria-current', 'page');
+    nav.append(button);
+  }
+  sidebar.append(nav, actionButton('Выйти', reset));
+  const main = el('section', '', 'studio-desk-main');
+  const heading = el('header', '', 'studio-desk-heading');
+  heading.append(el('h4', title, 'studio-desk-title'));
+  if (caption) heading.append(el('p', caption));
+  main.append(heading);
+  panel.append(sidebar, main);
+  body.replaceChildren(panel);
+  const surface = modal.querySelector('.modal-box');
+  if (surface) surface.scrollTop = 0;
+  return main;
+}
+
+function deskMetric(label, value) {
+  const metric = el('div', '', 'studio-desk-metric');
+  metric.append(el('span', label), el('strong', String(value)));
+  return metric;
+}
+
+async function loadDashboard(authClient, current, view = 'bookings') {
   const data = await request('admin_data', authClient);
   if (!current()) return;
-  const panel = el('div');
-  panel.append(
-    actionButton('Обновить', active => loadDashboard(authClient, active)),
-    actionButton('Клиенты CRM', active => loadCrmList(authClient, active)),
-    actionButton('Выйти', reset),
-    el('h4', 'Записи'),
+  const now = new Date();
+  const panel = studioDesk(authClient, view, deskSections[view],
+    view === 'bookings' ? studioHeading.format(now) + ' · Москва'
+      : view === 'schedule' ? 'Свободные слоты · время Москвы' : '');
+  if (view === 'schedule') {
+    showSchedule(panel, data, authClient);
+  } else if (view === 'services') {
+    showServices(panel, data, authClient);
+  } else {
+    showBookings(panel, data, authClient, now);
+  }
+}
+
+function showBookings(panel, data, authClient, now) {
+  const today = studioDate.format(now);
+  const live = booking => booking.status === 'confirmed' || booking.status === 'rescheduled';
+  const todays = data.bookings.filter(booking => booking.date === today);
+  const future = data.bookings.filter(booking => live(booking) && booking.date > today);
+  const starts = booking => (booking.date || '') + ' ' + (booking.time || '');
+  const inOrder = rows => [...rows].sort((a, b) => starts(a).localeCompare(starts(b)));
+  const metrics = el('div', '', 'studio-desk-metrics');
+  metrics.append(
+    deskMetric('Записей сегодня', todays.filter(live).length),
+    deskMetric('Завершено сегодня', todays.filter(booking => booking.status === 'completed').length),
+    deskMetric('Будущих записей', future.length),
   );
-  if (!data.bookings.length) panel.append(el('p', 'Пока нет записей.'));
-  for (const booking of data.bookings) panel.append(bookingCard(booking, data.slots, authClient));
-  panel.append(el('h4', 'Расписание, время Москвы'));
-  const add = el('form', '', 'dash-card');
+
+  const filters = el('div', '', 'studio-desk-filters');
+  const list = el('div', '', 'studio-desk-list');
+  const choices = [
+    ['Сегодня', inOrder(todays)],
+    ['Предстоящие', inOrder([...todays.filter(live), ...future])],
+    ['Все записи', data.bookings],
+  ];
+  for (const [index, [label, rows]] of choices.entries()) {
+    const button = el('button', label, 'studio-desk-filter');
+    button.type = 'button';
+    button.onclick = () => {
+      bookingsFilter = index;
+      for (const control of filters.children) control.setAttribute('aria-pressed', String(control === button));
+      const cards = rows.map(booking => bookingCard(booking, data.slots, authClient));
+      list.replaceChildren(...(cards.length ? cards : [el('p', 'В этом списке пока нет записей.', 'studio-desk-empty')]));
+    };
+    filters.append(button);
+  }
+  filters.children[bookingsFilter].click();
+  panel.append(metrics, filters, list);
+}
+
+function showSchedule(panel, data, authClient) {
+  const add = el('form', '', 'dash-card studio-desk-inline-form');
   const start = field(add, 'Дата и время', 'starts_at', {type: 'datetime-local'});
+  const refresh = active => loadDashboard(authClient, active, 'schedule');
   submitButton(add, 'Открыть слот', async active => {
     const starts_at = new Date(start.value + ':00+03:00').toISOString();
     await request('admin_add_slot', authClient, {starts_at});
-    await loadDashboard(authClient, active);
+    await refresh(active);
   });
-  panel.append(add);
+  const list = el('div', '', 'studio-desk-list');
+  let previousDate = '';
   for (const slot of data.slots) {
-    const row = el('div', '', 'dash-card');
-    row.append(el('span', clock.format(new Date(slot.starts_at)) + ' '));
-    row.append(actionButton('Закрыть', async active => {
+    const date = studioDate.format(new Date(slot.starts_at));
+    if (date !== previousDate) {
+      list.append(el('h5', studioHeading.format(new Date(slot.starts_at)), 'studio-desk-day'));
+      previousDate = date;
+    }
+    const row = el('div', '', 'dash-card studio-desk-row');
+    row.append(el('strong', clock.format(new Date(slot.starts_at))), actionButton('Закрыть', async active => {
       await request('admin_delete_slot', authClient, {slot_id: slot.id});
-      await loadDashboard(authClient, active);
+      await refresh(active);
     }));
-    panel.append(row);
+    list.append(row);
   }
-  panel.append(el('h4', 'Услуги'));
-  const serviceForm = el('form', '', 'dash-card');
+  if (!data.slots.length) list.append(el('p', 'Открытых слотов пока нет.', 'studio-desk-empty'));
+  panel.append(add, list);
+}
+
+function showServices(panel, data, authClient) {
+  const serviceForm = el('form', '', 'dash-card studio-desk-service-form');
   const title = field(serviceForm, 'Название', 'title', {minLength: 2, maxLength: 120});
   const category = field(serviceForm, 'Категория', 'category', {maxLength: 80});
   const price = field(serviceForm, 'Цена, ₽', 'price', {type: 'number', min: 0, max: 1000000, step: 1});
   const duration = field(serviceForm, 'Длительность, мин', 'duration', {type: 'number', min: 10, max: 600, step: 1});
+  const refresh = active => loadDashboard(authClient, active, 'services');
   submitButton(serviceForm, 'Добавить услугу', async active => {
     await request('admin_add_service', authClient, {
       title: title.value.trim(), category: category.value.trim(),
       price: price.valueAsNumber, duration: duration.valueAsNumber,
     });
-    await loadDashboard(authClient, active);
+    await refresh(active);
   });
-  panel.append(serviceForm);
+  const list = el('div', '', 'studio-desk-list');
   for (const service of data.services) {
-    const row = el('div', '', 'dash-card');
-    row.append(el('span', service.title + ' · ' + service.price_rub + ' ₽ · ' + service.duration_minutes + ' мин '));
+    const row = el('div', '', 'dash-card studio-desk-row');
+    const info = el('div');
+    info.append(el('strong', service.title), el('p', service.price_rub + ' ₽ · ' + service.duration_minutes + ' мин'));
+    row.append(info);
     if (service.is_active) row.append(actionButton('Скрыть', async active => {
       if (!window.confirm('Скрыть услугу «' + service.title + '»?')) return;
       await request('admin_delete_service', authClient, {service_id: service.id});
-      await loadDashboard(authClient, active);
+      await refresh(active);
     }));
-    else row.append(el('span', 'Скрыта'));
-    panel.append(row);
+    else row.append(el('span', 'Скрыта', 'studio-desk-badge'));
+    list.append(row);
   }
-  body.replaceChildren(panel);
+  panel.append(serviceForm, list);
 }
 
 async function loadCrmList(authClient, current, search = '', offset = 0) {
   const {clients, has_more} = await request('admin_crm_clients', authClient, {search, offset});
   if (!current()) return;
-  const panel = el('div', '', 'crm-panel');
-  panel.append(
-    actionButton('К записям и расписанию', active => loadDashboard(authClient, active)),
-    el('h4', 'Клиенты CRM'),
-  );
+  const panel = studioDesk(authClient, 'clients', deskSections.clients, 'История визитов и заметки мастера');
 
-  const filters = el('form', '', 'dash-card');
+  const filters = el('form', '', 'dash-card studio-desk-inline-form');
   const query = field(filters, 'Имя или телефон', 'search', {value: search, required: false, maxLength: 100});
   submitButton(filters, 'Найти', active => loadCrmList(authClient, active, query.value.trim()));
   if (search) filters.append(actionButton('Сбросить поиск', active => loadCrmList(authClient, active)));
@@ -273,18 +360,13 @@ async function loadCrmList(authClient, current, search = '', offset = 0) {
   }
   if (offset > 0) panel.append(actionButton('Назад', active => loadCrmList(authClient, active, search, Math.max(offset - 30, 0))));
   if (has_more) panel.append(actionButton('Дальше', active => loadCrmList(authClient, active, search, offset + 30)));
-  body.replaceChildren(panel);
 }
 
 async function loadCrmClient(authClient, current, record, listState) {
   const {client: profile} = await request('admin_crm_client', authClient, {phone: record.phone});
   if (!current()) return;
-  const panel = el('div', '', 'crm-panel');
-  panel.append(
-    actionButton('К списку клиентов', active => loadCrmList(authClient, active, listState.search, listState.offset)),
-    el('h4', record.name || 'Карточка клиента'),
-    el('p', '+' + profile.phone),
-  );
+  const panel = studioDesk(authClient, 'clients', record.name || 'Карточка клиента', '+' + profile.phone);
+  panel.append(actionButton('К списку клиентов', active => loadCrmList(authClient, active, listState.search, listState.offset)));
 
   const form = el('form', '', 'dash-card');
   const label = el('label', 'Внутренняя заметка мастера', 'field');
@@ -315,16 +397,17 @@ async function loadCrmClient(authClient, current, record, listState) {
     );
     panel.append(entry);
   }
-  body.replaceChildren(panel);
 }
 
 function bookingCard(booking, slots, authClient) {
-  const card = el('article', '', 'dash-card');
-  card.append(
-    el('h4', booking.code + ' · ' + (statuses[booking.status] || booking.status)),
-    el('p', [booking.date, booking.time, booking.name, booking.phone].filter(Boolean).join(' · ')),
-    el('p', booking.services.map(service => service.title).join(', ') + ' · ' + booking.total + ' ₽'),
-  );
+  const card = el('details', '', 'dash-card studio-desk-booking');
+  const summary = el('summary', '', 'studio-desk-booking-summary');
+  const identity = el('div', '', 'studio-desk-booking-identity');
+  identity.append(el('strong', booking.name), el('p', booking.services.map(service => service.title).join(', ')));
+  const badge = el('span', statuses[booking.status] || booking.status, 'studio-desk-badge');
+  badge.dataset.status = booking.status;
+  summary.append(el('time', booking.time || '—', 'studio-desk-booking-time'), identity, badge);
+  card.append(summary, el('p', [booking.date, booking.code, booking.phone, booking.total + ' ₽'].filter(Boolean).join(' · '), 'studio-desk-booking-meta'));
   if (booking.messenger) card.append(el('p', 'Мессенджер: ' + booking.messenger));
   if (booking.comment) card.append(el('p', 'Пожелания: ' + booking.comment));
   if (booking.note) card.append(el('p', 'Сообщение клиенту: ' + booking.note));
