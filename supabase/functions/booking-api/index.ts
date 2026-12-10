@@ -197,6 +197,42 @@ Deno.serve(async (req: Request) => {
 
     if (action === "admin_session") return json({ mfa_required: true });
 
+    if (action === "admin_crm_clients") {
+      const search = typeof body.search === "string" ? body.search.trim().slice(0, 100) : "";
+      const offset = body.offset ?? 0;
+      if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0 || offset > 10_000) {
+        return json({ error: "Некорректная страница CRM" }, 400);
+      }
+      const { data, error } = await admin.rpc("crm_clients", { p_search: search, p_offset: offset });
+      if (error) return json({ error: "Не удалось загрузить список клиентов" }, 500);
+      const rows = data || [];
+      return json({ clients: rows.slice(0, 30), has_more: rows.length > 30 && offset + 30 <= 10_000 });
+    }
+
+    if (action === "admin_crm_client" || action === "admin_crm_save_note") {
+      const phone = body.phone;
+      if (typeof phone !== "string" || !/^[0-9]{11,15}$/.test(phone)) {
+        return json({ error: "Некорректная карточка клиента" }, 400);
+      }
+      if (action === "admin_crm_client") {
+        const { data, error } = await admin.rpc("crm_client", { p_phone: phone });
+        if (error) return json({ error: "Не удалось открыть карточку" }, 500);
+        if (!data) return json({ error: "Карточка клиента не найдена" }, 404);
+        return json({ client: data });
+      }
+      const { note, revision } = body;
+      if (typeof note !== "string" || note.length > 2000 ||
+          typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision >= 2_147_483_647) {
+        return json({ error: "Проверьте заметку клиента" }, 400);
+      }
+      const { data, error } = await admin.rpc("crm_save_note", {
+        p_phone: phone, p_note: note.trim(), p_revision: revision, p_admin_id: adminUserId,
+      });
+      if (error) return json({ error: "Не удалось сохранить заметку" }, 500);
+      if (data === null) return json({ error: "Карточка изменилась. Скопируйте свой текст, обновите карточку и проверьте заметку." }, 409);
+      return json({ revision: data });
+    }
+
     if (action === "admin_data") {
       const now = new Date();
       const until = new Date(now.getTime() + 62 * 86400000);

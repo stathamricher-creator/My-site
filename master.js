@@ -192,6 +192,7 @@ async function loadDashboard(authClient, current) {
   const panel = el('div');
   panel.append(
     actionButton('Обновить', active => loadDashboard(authClient, active)),
+    actionButton('Клиенты CRM', active => loadCrmList(authClient, active)),
     actionButton('Выйти', reset),
     el('h4', 'Записи'),
   );
@@ -239,6 +240,80 @@ async function loadDashboard(authClient, current) {
     }));
     else row.append(el('span', 'Скрыта'));
     panel.append(row);
+  }
+  body.replaceChildren(panel);
+}
+
+async function loadCrmList(authClient, current, search = '', offset = 0) {
+  const {clients, has_more} = await request('admin_crm_clients', authClient, {search, offset});
+  if (!current()) return;
+  const panel = el('div', '', 'crm-panel');
+  panel.append(
+    actionButton('К записям и расписанию', active => loadDashboard(authClient, active)),
+    el('h4', 'Клиенты CRM'),
+  );
+
+  const filters = el('form', '', 'dash-card');
+  const query = field(filters, 'Имя или телефон', 'search', {value: search, required: false, maxLength: 100});
+  submitButton(filters, 'Найти', active => loadCrmList(authClient, active, query.value.trim()));
+  if (search) filters.append(actionButton('Сбросить поиск', active => loadCrmList(authClient, active)));
+  panel.append(filters);
+
+  if (!clients.length) panel.append(el('p', search ? 'По этому запросу клиентов нет.' : 'Клиенты появятся после первой записи.'));
+  for (const record of clients) {
+    const card = el('article', '', 'dash-card');
+    const customer = el('h4', record.name || 'Клиент');
+    card.append(customer, el('p', '+' + record.phone + ' · Завершённых визитов: ' + record.visits));
+    if (record.next_at) card.append(el('p', 'Ближайший визит: ' + clock.format(new Date(record.next_at))));
+    else if (record.last_at) card.append(el('p', 'Последний визит: ' + clock.format(new Date(record.last_at))));
+    const open = actionButton('Открыть карточку', active => loadCrmClient(authClient, active, record, {search, offset}));
+    open.setAttribute('aria-label', 'Открыть карточку ' + customer.textContent);
+    card.append(open);
+    panel.append(card);
+  }
+  if (offset > 0) panel.append(actionButton('Назад', active => loadCrmList(authClient, active, search, Math.max(offset - 30, 0))));
+  if (has_more) panel.append(actionButton('Дальше', active => loadCrmList(authClient, active, search, offset + 30)));
+  body.replaceChildren(panel);
+}
+
+async function loadCrmClient(authClient, current, record, listState) {
+  const {client: profile} = await request('admin_crm_client', authClient, {phone: record.phone});
+  if (!current()) return;
+  const panel = el('div', '', 'crm-panel');
+  panel.append(
+    actionButton('К списку клиентов', active => loadCrmList(authClient, active, listState.search, listState.offset)),
+    el('h4', record.name || 'Карточка клиента'),
+    el('p', '+' + profile.phone),
+  );
+
+  const form = el('form', '', 'dash-card');
+  const label = el('label', 'Внутренняя заметка мастера', 'field');
+  const note = el('textarea', '', 'glass-input');
+  Object.assign(note, {value: profile.note, maxLength: 2000, rows: 4, name: 'note'});
+  note.style.minHeight = '100px';
+  note.style.paddingBlock = '12px';
+  label.append(note);
+  form.append(label);
+  submitButton(form, 'Сохранить заметку', async active => {
+    const result = await request('admin_crm_save_note', authClient, {
+      phone: profile.phone, note: note.value, revision: profile.revision,
+    });
+    if (!active()) return;
+    profile.revision = result.revision;
+    message.textContent = 'Заметка сохранена';
+  });
+  panel.append(form, el('h4', 'История визитов'));
+
+  for (const visit of profile.history) {
+    const entry = el('article', '', 'dash-card');
+    const channel = visit.channel === 'telegram' ? 'Telegram' : 'Сайт';
+    const titles = (visit.services || []).map(service => service.title).filter(Boolean).join(', ');
+    entry.append(
+      el('h4', clock.format(new Date(visit.starts_at))),
+      el('p', [visit.code, statuses[visit.status] || visit.status, channel].join(' · ')),
+      el('p', [titles, visit.total + ' ₽'].filter(Boolean).join(' · ')),
+    );
+    panel.append(entry);
   }
   body.replaceChildren(panel);
 }
