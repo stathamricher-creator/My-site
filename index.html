@@ -3628,7 +3628,7 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  const b=result.booking;
  if(!b){wrap.innerHTML='<div style="font-size:13px;color:#B8A898;">Запись не найдена. Проверьте код и телефон.</div>';return;}
  const when=studioDateTimeParts(b.starts_at);
- wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div></div>`;
+ wrap.innerHTML=`<div class="dash-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><span class="serif tabular" style="font-size:22px;color:#E2CCB1;">${escHtml(b.booking_code)}</span>${statusBadgeHtml(b.status)}</div><div style="font-size:13.5px;color:#F4EDE4;margin-bottom:4px;">${fmtDateRu(when.date)} (${when.date}) · ${when.time}</div><div style="font-size:12.5px;color:#B8A898;">${(b.service_snapshot||[]).map(s=>escHtml(s.title)).join(', ')} · ${fmtMoney(b.total_price_rub)}</div>${b.master_note?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(201,174,140,0.10);font-size:12px;color:#F4EDE4;">Комментарий мастера: ${escHtml(b.master_note)}</div>`:''}</div>`;
  }catch(error){
  wrap.innerHTML='<div style="font-size:13px;color:#E08D92;">Не удалось проверить запись. Проверьте код и телефон или попробуйте позже.</div>';
  }
