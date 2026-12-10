@@ -377,6 +377,12 @@ html, body { background: var(--bg-obsidian); color: var(--ink-ivory); }
   .work-card:hover .work-open, .work-card:focus-visible .work-open { opacity: 1; transform: none; }
   .btn-signature:hover .ui-icon { transform: translate(2px, -2px); }
 }
+@media (min-width: 821px) {
+  .editorial-hero-photo {
+    margin-top: -52px;
+    min-height: calc(clamp(440px, 46vw, 680px) + 52px);
+  }
+}
 @media (max-width: 420px) {
   .nav-shell .nav-capsule, .nav-shell.scrolled .nav-capsule { min-height: 52px; border-radius: 999px; }
   .nav-shell .btn-signature.compact { padding-inline: 12px 9px; }
