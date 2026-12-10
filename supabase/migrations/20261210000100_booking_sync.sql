@@ -119,7 +119,7 @@ as $$
 $$;
 
 revoke all on function public.get_public_slots(timestamptz, timestamptz) from public;
-grant execute on function public.get_public_slots(timestamptz, timestamptz) to anon, authenticated;
+grant execute on function public.get_public_slots(timestamptz, timestamptz) to service_role;
 
 -- Atomic booking creation: validate active services and lock the selected slot.
 create or replace function public.create_public_booking(
@@ -223,4 +223,89 @@ end;
 $$;
 
 revoke all on function public.create_public_booking(uuid, text, text, text, text, text[], text) from public;
-grant execute on function public.create_public_booking(uuid, text, text, text, text, text[], text) to anon, authenticated;
+grant execute on function public.create_public_booking(uuid, text, text, text, text, text[], text) to service_role;
+
+
+-- Private booking status lookup. The Edge Function validates/rate-limits requests
+-- and calls this function with its server-side service role.
+create or replace function public.get_public_booking_status(p_booking_code text, p_phone text)
+returns table(
+  booking_code text,
+  status text,
+  starts_at timestamptz,
+  service_snapshot jsonb,
+  total_price_rub integer,
+  duration_minutes integer,
+  master_note text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select b.booking_code, b.status, s.starts_at, b.service_snapshot,
+         b.total_price_rub, b.duration_minutes, b.master_note
+  from public.bookings b
+  join public.booking_slots s on s.id = b.slot_id
+  where upper(b.booking_code) = upper(btrim(coalesce(p_booking_code, '')))
+    and regexp_replace(b.client_phone, '[^0-9]', '', 'g') =
+        regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g')
+    and char_length(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g')) between 10 and 15
+  limit 1;
+$$;
+
+revoke all on function public.get_public_booking_status(text, text) from public, anon, authenticated;
+grant execute on function public.get_public_booking_status(text, text) to service_role;
+
+-- Server-side rate limiting. No browser role can read or mutate these counters.
+create table if not exists public.booking_api_rate_limits (
+  fingerprint text not null,
+  action text not null check (action in ('create_booking', 'booking_status')),
+  window_start timestamptz not null,
+  request_count integer not null default 0 check (request_count >= 0),
+  primary key (fingerprint, action, window_start)
+);
+alter table public.booking_api_rate_limits enable row level security;
+revoke all on table public.booking_api_rate_limits from public, anon, authenticated;
+grant select, insert, update, delete on table public.booking_api_rate_limits to service_role;
+
+create or replace function public.consume_booking_rate_limit(
+  p_fingerprint text,
+  p_action text,
+  p_window_start timestamptz,
+  p_max_requests integer
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  if p_fingerprint is null or char_length(p_fingerprint) <> 64
+     or p_action not in ('create_booking', 'booking_status')
+     or p_window_start is null
+     or p_max_requests not between 1 and 100 then
+    raise exception 'Invalid rate limit parameters';
+  end if;
+
+  insert into public.booking_api_rate_limits(fingerprint, action, window_start, request_count)
+  values (p_fingerprint, p_action, p_window_start, 1)
+  on conflict (fingerprint, action, window_start)
+  do update set request_count = public.booking_api_rate_limits.request_count + 1
+  returning request_count into v_count;
+
+  return v_count <= p_max_requests;
+end;
+$$;
+revoke all on function public.consume_booking_rate_limit(text, text, timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.consume_booking_rate_limit(text, text, timestamptz, integer) to service_role;
+
+-- Private bucket used by booking-api after validating the JPEG payload.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('booking-photos', 'booking-photos', false, 4194304, array['image/jpeg'])
+on conflict (id) do update
+set public = false,
+    file_size_limit = 4194304,
+    allowed_mime_types = array['image/jpeg'];
