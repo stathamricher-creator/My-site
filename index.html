@@ -3067,6 +3067,7 @@
  delete p.brand.tgToken;
  delete p.brand.tgChatId;
  p.bookings = [];
+ p.tgLogs = [];
  if (!Array.isArray(p.portfolio) || p.portfolio.length !== 4) {
  p.portfolio = DEFAULT_PORTFOLIO_META.map(x => Object.assign({}, x));
  }
@@ -3085,7 +3086,14 @@
  }
 
  let state = loadState();
- function saveState() { SafeStore.set(STORE_KEY, JSON.stringify(state)); }
+ function saveState() {
+ const persisted = Object.assign({}, state, { bookings: [], tgLogs: [] });
+ persisted.brand = Object.assign({}, state.brand || {});
+ delete persisted.brand.pin;
+ delete persisted.brand.tgToken;
+ delete persisted.brand.tgChatId;
+ SafeStore.set(STORE_KEY, JSON.stringify(persisted));
+}
 
 
  const SUPABASE_URL = 'https://ppxaoszecieofyqiabyv.supabase.co';
@@ -3097,7 +3105,7 @@
  let bookingApiBusy = false;
  const sb = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
  let adminSession = null;
- async async function callBookingApi(payload, token) {
+ async function callBookingApi(payload, token) {
  const response = await fetch(BOOKING_API_URL, {
  method: 'POST',
  headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (token || SUPABASE_KEY) },
@@ -3151,7 +3159,7 @@
  showToast('Не удалось подключиться к онлайн-записи. Обновите страницу позже.');
  }
  }
- async async function loadAdminData(){
+ async function loadAdminData(){
  if(!sb||!adminSession)throw new Error('Войдите в аккаунт мастера');
  const member=await sb.from('studio_admins').select('user_id').eq('user_id',adminSession.user.id).maybeSingle();
  if(member.error||!member.data)throw new Error('Пользователь не добавлен в список администраторов студии. Обратитесь к владельцу проекта.');
@@ -3629,7 +3637,7 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  return '';
  }
 
- async async function renderStatusSearch(qRaw) {
+ async function renderStatusSearch(qRaw) {
  const code=String(qRaw||document.getElementById('statusSearchInput').value||'').trim().toUpperCase();
  const phone=document.getElementById('statusPhoneInput').value.trim();
  const wrap=document.getElementById('statusResultWrap');
@@ -3820,7 +3828,12 @@ function openStatusModal(prefill) {
  const toast = clone.querySelector('#toastEl');
  if (toast) toast.classList.remove('show');
 
- const safeJson = JSON.stringify(state).replace(/<\/script/gi, '<\\/script');
+ const exportState = Object.assign({}, state, { bookings: [], tgLogs: [], clientCodes: [] });
+ exportState.brand = Object.assign({}, state.brand || {});
+ delete exportState.brand.pin;
+ delete exportState.brand.tgToken;
+ delete exportState.brand.tgChatId;
+ const safeJson = JSON.stringify(exportState).replace(/<\/script/gi, '<\\/script');
  let dataScript = clone.querySelector('#embeddedAtelierData');
  if (!dataScript) {
  dataScript = document.createElement('script');
