@@ -300,9 +300,20 @@ async function availability(url, env) {
   return json({ busyTimes: (result.results || []).map(row => row.time) });
 }
 
+async function rateLimit(request, env, scope, limit, seconds) {
+  const now = Math.floor(Date.now()/1000);
+  const window = Math.floor(now/seconds);
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const bucket = scope + ':' + window + ':' + ip;
+  const row = await env.DB.prepare('INSERT INTO api_rate_limits(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits').bind(bucket,(window+1)*seconds).first();
+  if (crypto.getRandomValues(new Uint8Array(1))[0] === 0) await env.DB.prepare('DELETE FROM api_rate_limits WHERE expires < ?').bind(now).run();
+  return Number(row.hits) <= limit;
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const scope = request.method === 'POST' && url.pathname === '/api/bookings' ? ['create',8,600] : request.method === 'GET' && url.pathname === '/api/status' ? ['status',15,600] : null;
+    if (scope && env.DB && !(await rateLimit(request,env,...scope))) return json({error:'Слишком много запросов. Попробуйте позже.'},429);
     if (['POST','PATCH'].includes(request.method)) {
       const reader = request.body?.getReader();
       const chunks = []; let size = 0;
