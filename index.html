@@ -4006,8 +4006,6 @@ async function masterLogout(){if(sb)await sb.auth.signOut();adminSession=null;cl
  b.address = document.getElementById('setAddress').value.trim();
  b.hours = document.getElementById('setHours').value.trim();
  b.phone = document.getElementById('setPhone').value.trim();
- const p = document.getElementById('setPin').value.replace(/\D/g, '').slice(0, 4);
- if (p.length === 4) b.pin = p;
  b.operatorName = document.getElementById('setOpName').value.trim();
  b.operatorInn = document.getElementById('setOpInn').value.trim();
  b.operatorEmail = document.getElementById('setOpEmail').value.trim();
