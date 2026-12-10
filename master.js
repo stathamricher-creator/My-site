@@ -103,7 +103,9 @@ function showLogin() {
     }
     await prepareFactor(authClient, current);
   });
-  body.replaceChildren(form);
+  const recovery = el('a', 'Забыл пароль?', 'btn-glass btn-xs');
+  recovery.href = './reset-password.html';
+  body.replaceChildren(form, recovery);
 }
 
 async function prepareFactor(authClient, current) {
