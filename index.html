@@ -3416,7 +3416,8 @@
  const consent = document.getElementById('consent152').checked;
 
  let msg = '';
- if (!sel.length) msg = 'Выберите хотя бы одну услугу';
+ if (!backendReady) msg = 'Загружаем актуальное расписание…';
+ else if (!sel.length) msg = 'Выберите хотя бы одну услугу';
  else if (!draft.date || !draft.time) msg = 'Выберите дату и время';
  else if (name.length < 2) msg = 'Укажите ваше имя';
  else if (digits.length < 11) msg = 'Введите корректный номер телефона';
