@@ -7,14 +7,12 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
 };
-
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: corsHeaders });
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
 if (!supabaseUrl || !serviceRoleKey) throw new Error("Missing Supabase server environment");
-
 const admin = createClient(supabaseUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
@@ -35,6 +33,31 @@ async function rateLimit(req: Request, action: "create" | "status", maxRequests:
   return data === true;
 }
 
+async function requireStudioAdmin(req: Request): Promise<string | null> {
+  const authorization = req.headers.get("authorization") || "";
+  const token = authorization.replace(/^Bearer\s+/i, "").trim();
+  if (!token || token === serviceRoleKey) return null;
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) return null;
+  const { data: membership, error: membershipError } = await admin
+    .from("studio_admins")
+    .select("user_id")
+    .eq("user_id", data.user.id)
+    .maybeSingle();
+  if (membershipError || !membership) return null;
+  return data.user.id;
+}
+
+function studioDateTime(iso: string) {
+  const d = new Date(iso);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -47,12 +70,10 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: "Invalid JSON" }, 400);
   }
-
   const action = String(body.action || "");
 
   if (action === "services") {
-    const { data, error } = await admin
-      .from("studio_services")
+    const { data, error } = await admin.from("studio_services")
       .select("id,title,category,duration_minutes,price_rub")
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
@@ -69,8 +90,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Invalid date range" }, 400);
     }
     const { data, error } = await admin.rpc("get_public_slots", {
-      p_from: from.toISOString(),
-      p_to: to.toISOString(),
+      p_from: from.toISOString(), p_to: to.toISOString(),
     });
     if (error) return json({ error: "Could not load availability" }, 500);
     return json({ slots: data || [] });
@@ -78,9 +98,8 @@ Deno.serve(async (req: Request) => {
 
   if (action === "create") {
     try {
-      if (!await rateLimit(req, "create", 8)) {
+      if (!await rateLimit(req, "create", 8))
         return json({ error: "Слишком много попыток. Подождите 10 минут." }, 429);
-      }
     } catch (error) {
       console.error("rate limit error", error);
       return json({ error: "Не удалось проверить лимит запросов" }, 503);
@@ -96,37 +115,32 @@ Deno.serve(async (req: Request) => {
         messenger.length > 120 || comment.length > 1500 ||
         !Array.isArray(serviceIds) || serviceIds.length < 1 || serviceIds.length > 12 ||
         !serviceIds.every((x) => typeof x === "string" && x.length <= 80)) {
-      return json({ error: "Please check the booking details" }, 400);
+      return json({ error: "Проверьте данные записи" }, 400);
     }
 
     let photoPath: string | null = null;
     const photoDataUrl = body.photo_data_url;
     if (typeof photoDataUrl === "string" && photoDataUrl.length) {
       const match = photoDataUrl.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
-      if (!match) return json({ error: "Photo must be a JPEG image" }, 400);
+      if (!match) return json({ error: "Фото должно быть в формате JPEG" }, 400);
       const binary = atob(match[1]);
-      if (binary.length > 4 * 1024 * 1024) return json({ error: "Photo is larger than 4 MB" }, 413);
-      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      if (binary.length > 4 * 1024 * 1024) return json({ error: "Фото больше 4 МБ" }, 413);
+      const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
       photoPath = `incoming/${crypto.randomUUID()}.jpg`;
       const { error: uploadError } = await admin.storage.from("booking-photos").upload(
         photoPath, bytes, { contentType: "image/jpeg", upsert: false },
       );
-      if (uploadError) return json({ error: "Could not upload the reference photo" }, 500);
+      if (uploadError) return json({ error: "Не удалось загрузить фото" }, 500);
     }
 
     const { data, error } = await admin.rpc("create_public_booking", {
-      p_slot_id: slotId,
-      p_client_name: name,
-      p_client_phone: phone,
-      p_client_messenger: messenger,
-      p_client_comment: comment,
-      p_service_ids: serviceIds,
-      p_photo_path: photoPath,
+      p_slot_id: slotId, p_client_name: name, p_client_phone: phone,
+      p_client_messenger: messenger, p_client_comment: comment,
+      p_service_ids: serviceIds, p_photo_path: photoPath,
     });
     if (error) {
       if (photoPath) await admin.storage.from("booking-photos").remove([photoPath]);
-      const message = error.message || "";
-      const conflict = /недоступно|занято|выберите другой слот/i.test(message);
+      const conflict = /недоступно|занято|выберите другой слот/i.test(error.message || "");
       return json({ error: conflict ? "Этот слот уже занят. Обновите список времени." : "Не удалось создать запись. Проверьте данные." }, conflict ? 409 : 400);
     }
     return json({ booking: data?.[0] || null });
@@ -134,9 +148,8 @@ Deno.serve(async (req: Request) => {
 
   if (action === "status") {
     try {
-      if (!await rateLimit(req, "status", 25)) {
+      if (!await rateLimit(req, "status", 25))
         return json({ error: "Слишком много проверок. Подождите 10 минут." }, 429);
-      }
     } catch (error) {
       console.error("rate limit error", error);
       return json({ error: "Не удалось проверить лимит запросов" }, 503);
@@ -148,13 +161,122 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Введите код записи и номер телефона" }, 400);
     }
     const { data, error } = await admin.rpc("get_public_booking_status", {
-      p_booking_code: code,
-      p_phone: phone,
+      p_booking_code: code, p_phone: phone,
     });
     if (error) return json({ error: "Could not retrieve booking status" }, 500);
     const booking = data?.[0] || null;
     if (booking) delete booking.master_note;
     return json({ booking });
+  }
+
+  if (action.startsWith("admin_")) {
+    const adminUserId = await requireStudioAdmin(req);
+    if (!adminUserId) return json({ error: "Доступ запрещён. Проверьте учётную запись мастера." }, 403);
+
+    if (action === "admin_data") {
+      const now = new Date();
+      const until = new Date(now.getTime() + 62 * 86400000);
+      const [bookingRes, slotRes, serviceRes] = await Promise.all([
+        admin.from("bookings")
+          .select("id,booking_code,slot_id,client_name,client_phone,client_messenger,client_comment,service_snapshot,total_price_rub,duration_minutes,photo_path,status,master_note,created_at,booking_slots(starts_at)")
+          .order("created_at", { ascending: false }).limit(300),
+        admin.from("booking_slots").select("id,starts_at,is_open")
+          .gte("starts_at", now.toISOString()).lte("starts_at", until.toISOString())
+          .eq("is_open", true).order("starts_at", { ascending: true }),
+        admin.from("studio_services").select("id,title,category,duration_minutes,price_rub,is_active,sort_order")
+          .order("sort_order", { ascending: true }).order("title", { ascending: true }),
+      ]);
+      if (bookingRes.error || slotRes.error || serviceRes.error)
+        return json({ error: "Не удалось загрузить данные кабинета" }, 500);
+
+      const bookings = await Promise.all((bookingRes.data || []).map(async b => {
+        let photo = "";
+        if (b.photo_path) {
+          const { data } = await admin.storage.from("booking-photos").createSignedUrl(b.photo_path, 300);
+          photo = data?.signedUrl || "";
+        }
+        const start = Array.isArray(b.booking_slots) ? b.booking_slots[0]?.starts_at : b.booking_slots?.starts_at;
+        const dt = start ? studioDateTime(start) : { date: "", time: "" };
+        return {
+          id: b.id, code: b.booking_code, date: dt.date, time: dt.time,
+          services: b.service_snapshot || [], total: b.total_price_rub,
+          duration: b.duration_minutes, name: b.client_name, phone: b.client_phone,
+          messenger: b.client_messenger, comment: b.client_comment,
+          photo, status: b.status, note: b.master_note || "",
+        };
+      }));
+      return json({
+        bookings,
+        slots: slotRes.data || [],
+        services: serviceRes.data || [],
+      });
+    }
+
+    if (action === "admin_update_booking") {
+      const bookingId = String(body.booking_id || "");
+      const operation = String(body.operation || "");
+      const targetSlotId = body.target_slot_id ? String(body.target_slot_id) : null;
+      const note = String(body.note || "").slice(0, 1500);
+      if (!/^[0-9a-f-]{36}$/i.test(bookingId))
+        return json({ error: "Некорректная запись" }, 400);
+      const { error } = await admin.rpc("admin_update_booking", {
+        p_admin_user_id: adminUserId, p_booking_id: bookingId,
+        p_action: operation, p_target_slot_id: targetSlotId, p_note: note,
+      });
+      if (error) return json({ error: "Не удалось изменить запись: " + (error.message || "") }, 409);
+      return json({ success: true });
+    }
+
+    if (action === "admin_add_slot") {
+      const startsAt = new Date(String(body.starts_at || ""));
+      if (!Number.isFinite(startsAt.getTime()) || startsAt <= new Date())
+        return json({ error: "Выберите дату и время в будущем" }, 400);
+      const { data, error } = await admin.from("booking_slots")
+        .insert({ starts_at: startsAt.toISOString(), is_open: true })
+        .select("id,starts_at,is_open").single();
+      if (error) return json({ error: "Не удалось добавить слот. Возможно, он уже существует." }, 409);
+      return json({ slot: data });
+    }
+
+    if (action === "admin_delete_slot") {
+      const slotId = String(body.slot_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(slotId)) return json({ error: "Некорректный слот" }, 400);
+      const { data: active, error: activeError } = await admin.from("bookings")
+        .select("id").eq("slot_id", slotId).neq("status", "cancelled").limit(1);
+      if (activeError) return json({ error: "Не удалось проверить слот" }, 500);
+      if (active?.length) return json({ error: "На это время уже есть активная запись" }, 409);
+      const { error } = await admin.from("booking_slots").update({ is_open: false }).eq("id", slotId);
+      if (error) return json({ error: "Не удалось закрыть слот" }, 500);
+      return json({ success: true });
+    }
+
+    if (action === "admin_add_service") {
+      const title = String(body.title || "").trim();
+      const category = String(body.category || "Услуга").trim();
+      const price = Number(body.price);
+      const duration = Number(body.duration);
+      if (title.length < 2 || title.length > 120 || category.length > 80 ||
+          !Number.isInteger(price) || price < 0 || price > 1000000 ||
+          !Number.isInteger(duration) || duration < 10 || duration > 600)
+        return json({ error: "Проверьте название, цену и длительность услуги" }, 400);
+      const { data, error } = await admin.from("studio_services").insert({
+        id: "s_" + crypto.randomUUID(), title, category,
+        price_rub: price, duration_minutes: duration, is_active: true,
+      }).select("id,title,category,duration_minutes,price_rub,is_active,sort_order").single();
+      if (error) return json({ error: "Не удалось добавить услугу" }, 409);
+      return json({ service: data });
+    }
+
+    if (action === "admin_delete_service") {
+      const serviceId = String(body.service_id || "");
+      if (!serviceId || serviceId.length > 80) return json({ error: "Некорректная услуга" }, 400);
+      const { error } = await admin.from("studio_services")
+        .update({ is_active: false }).eq("id", serviceId);
+      if (error) return json({ error: "Не удалось скрыть услугу" }, 500);
+      return json({ success: true });
+    }
+
+    return json({ error: "Unknown admin action" }, 400);
   }
 
   return json({ error: "Unknown action" }, 400);
