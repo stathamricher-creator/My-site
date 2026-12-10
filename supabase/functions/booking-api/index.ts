@@ -18,7 +18,7 @@ const admin = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 async function rateLimit(req: Request, action: "create" | "status", maxRequests: number) {
-  const forwarded = req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "unknown";
+  const forwarded = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "unknown";
   const ip = forwarded.split(",")[0].trim().slice(0, 100);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
   const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
