@@ -33,7 +33,7 @@ create table if not exists public.bookings (
   booking_code text not null unique,
   slot_id uuid not null references public.booking_slots(id) on delete restrict,
   client_name text not null check (char_length(client_name) between 2 and 100),
-  client_phone text not null check (char_length(regexp_replace(client_phone, '\\D', '', 'g')) between 10 and 15),
+  client_phone text not null check (char_length(regexp_replace(client_phone, '[^0-9]', '', 'g')) between 10 and 15),
   client_messenger text not null default '' check (char_length(client_messenger) <= 120),
   client_comment text not null default '' check (char_length(client_comment) <= 1500),
   service_snapshot jsonb not null check (jsonb_typeof(service_snapshot) = 'array'),
@@ -152,7 +152,7 @@ begin
   if char_length(v_name) < 2 or char_length(v_name) > 100 then
     raise exception 'Введите корректное имя';
   end if;
-  if char_length(regexp_replace(v_phone, '\\D', '', 'g')) not between 10 and 15 then
+  if char_length(regexp_replace(v_phone, '[^0-9]', '', 'g')) not between 10 and 15 then
     raise exception 'Введите корректный номер телефона';
   end if;
   if char_length(v_messenger) > 120 or char_length(v_comment) > 1500 then
