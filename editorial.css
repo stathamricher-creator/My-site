@@ -956,6 +956,76 @@ main .sec-head { margin-bottom: clamp(24px, 4vw, 48px); }
   .editorial-hero .editorial-hero-tools { grid-template-columns: 1fr; gap: 8px; max-width: 365px; }
   .editorial-hero-tools .editorial-link { font-size: 12px; }
 }
+.editorial-hero .hero-cta-row .editorial-link { min-height: 44px; }
+.editorial-hero .editorial-nearest {
+  border-color: #e6d3bc5e;
+  background: var(--glass-emphasis);
+  box-shadow: inset 0 1px #fff3e738, 0 14px 30px -18px #000;
+}
+.hero .hero-trust {
+  position: relative;
+  z-index: 1;
+  padding-bottom: clamp(18px, 3vw, 36px);
+}
+.hero .trust-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 2.8vw, 26px);
+  max-width: 720px;
+  margin: 0;
+  padding: clamp(12px, 2vw, 20px) 0 0;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+}
+.hero .trust-bar::before,
+.hero .trust-item::before,
+.hero .trust-item::after { display: none; }
+.hero .trust-item,
+.hero .trust-item a {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+}
+.hero .trust-icon, .cookie-bar .cookie-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  color: #e4cbb0;
+  stroke-width: 1.15;
+}
+.hero .trust-label { font: 400 clamp(10px, 1.25vw, 13px)/1.35 var(--font-sans); }
+.hero .trust-item a .trust-label, .site-footer .footer-phone {
+  color: var(--ink-ivory);
+  text-decoration: underline;
+  text-decoration-color: #e5cbaa77;
+  text-underline-offset: .22em;
+}
+.site-footer { scroll-margin-top: 85px; }
+.booking-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.booking-step-head .editorial-link { min-height: 40px; margin: 0 0 8px; }
+@media (max-width: 820px) {
+  .hero.editorial-hero .editorial-hero-grid {
+    min-height: calc(100svh - 156px - env(safe-area-inset-top, 0px));
+    padding-bottom: 20px;
+  }
+}
+@media (max-width: 540px) {
+  .hero .trust-item, .hero .trust-item a { flex-direction: column; align-items: start; gap: 5px; }
+  .hero .trust-icon, .cookie-bar .cookie-icon { width: 17px; height: 17px; }
+  .cookie-bar .cookie-accept { min-height: 42px; padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
 @media (max-width: 600px) {
   .nav-shell .nav-capsule { padding-inline: 12px 6px; border-color: #f9e3cb4d; }
   .nav-shell .nav-left { gap: 10px; }
