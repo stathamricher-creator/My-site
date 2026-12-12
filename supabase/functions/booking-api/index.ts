@@ -304,12 +304,14 @@ Deno.serve(async (req: Request) => {
     if (action === "admin_delete_slot") {
       const slotId = String(body.slot_id || "");
       if (!/^[0-9a-f-]{36}$/i.test(slotId)) return json({ error: "Некорректный слот" }, 400);
-      const { data: active, error: activeError } = await admin.from("bookings")
-        .select("id").eq("slot_id", slotId).neq("status", "cancelled").limit(1);
-      if (activeError) return json({ error: "Не удалось проверить слот" }, 500);
-      if (active?.length) return json({ error: "На это время уже есть активная запись" }, 409);
-      const { error } = await admin.from("booking_slots").update({ is_open: false }).eq("id", slotId);
-      if (error) return json({ error: "Не удалось закрыть слот" }, 500);
+      const { data: result, error } = await admin.rpc("admin_close_booking_slot", {
+        p_admin_user_id: adminUserId, p_slot_id: slotId,
+      });
+      if (error || result === null) return json({ error: "Не удалось закрыть слот" }, 500);
+      if (result === "forbidden") return json({ error: "Нет доступа к кабинету" }, 403);
+      if (result === "missing") return json({ error: "Слот больше не существует" }, 404);
+      if (result === "occupied") return json({ error: "На это время уже есть активная запись" }, 409);
+      if (result !== "closed") return json({ error: "Не удалось закрыть слот" }, 500);
       return json({ success: true });
     }
 
